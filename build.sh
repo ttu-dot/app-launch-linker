@@ -44,7 +44,8 @@ echo "$archs"
 if test -f tests/e2e.mm; then
   for f in WorkA WorkB Target; do bundle "$f" "$f" tests/fixture.mm; done
   bundle Harness Harness tests/e2e.mm
-  build/Harness.app/Contents/MacOS/Launcher
+  build/Harness.app/Contents/MacOS/Launcher 2>build/test.log || { cat build/test.log; exit 1; }
+  cat build/test.log
 fi
 cd build
 ditto -c -k --keepParent "App Launch Linker.app" App-Launch-Linker.zip

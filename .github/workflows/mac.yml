@@ -12,3 +12,16 @@ jobs:
         with:
           persist-credentials: false
       - run: sw_vers && uname -m && bash build.sh
+      - name: Verify extracted application
+        run: |
+          mkdir extracted
+          cp build/{App-Launch-Linker.zip,SHA256SUMS} extracted/
+          bash verify.sh extracted
+      - uses: actions/upload-artifact@v4
+        with:
+          name: App-Launch-Linker
+          path: |
+            build/App-Launch-Linker.zip
+            build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

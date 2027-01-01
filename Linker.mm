@@ -167,6 +167,9 @@ static NSImage *glyph() {
     actual.title=[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
     summary.stringValue=active.title; summary.toolTip=active.title;
     detail.stringValue=actual.title; detail.toolTip=actual.title;
+#ifdef TESTING
+    NSLog(@"%@ %@ %@",mode.title,active.title,actual.title);
+#endif
     destination.stringValue=target[@"path"] ?: @"选择一个可正常退出的 .app，再添加工作应用";
     destination.toolTip=destination.stringValue;
     seconds.stringValue=[NSString stringWithFormat:@"退出延迟  %ld 秒",(long)delay]; step.integerValue=delay;
