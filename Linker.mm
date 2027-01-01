@@ -1,0 +1,323 @@
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <Cocoa/Cocoa.h>
+#import <ServiceManagement/ServiceManagement.h>
+#include "Engine.hpp"
+
+static NSWorkspace *space() { return NSWorkspace.sharedWorkspace; }
+static NSURL *canonical(NSURL *u) { return u.URLByStandardizingPath.URLByResolvingSymlinksInPath; }
+static NSString *identity(NSURL *u) {
+    if (!u.isFileURL || ![u.pathExtension.lowercaseString isEqual:@"app"]) return nil;
+    NSURL *info=[u URLByAppendingPathComponent:@"Contents/Info.plist"];
+    NSDictionary *d=[NSDictionary dictionaryWithContentsOfURL:info];
+    NSString *exe=d[@"CFBundleExecutable"], *key=d[@"CFBundleIdentifier"];
+    if (![d[@"CFBundlePackageType"] isEqual:@"APPL"] ||
+        ![exe isKindOfClass:NSString.class] || ![key isKindOfClass:NSString.class] ||
+        ![exe isEqual:exe.lastPathComponent] || !key.length ||
+        [key isEqual:NSBundle.mainBundle.bundleIdentifier] ||
+        ![NSFileManager.defaultManager isExecutableFileAtPath:
+          [[u URLByAppendingPathComponent:@"Contents/MacOS"] URLByAppendingPathComponent:exe].path]) return nil;
+    return key;
+}
+static NSString *nameOf(NSDictionary *d) { return [d[@"path"] lastPathComponent] ?: @"尚未选择"; }
+static BOOL valid(NSDictionary *d) {
+    return d && [identity([NSURL fileURLWithPath:d[@"path"]]) isEqual:d[@"id"]];
+}
+static BOOL matches(NSRunningApplication *a, NSDictionary *d) {
+    return !a.terminated && [a.bundleIdentifier isEqual:d[@"id"]] &&
+        [canonical(a.bundleURL).path isEqual:d[@"path"]];
+}
+static NSImage *glyph() {
+    NSImage *i=[NSImage imageWithSize:NSMakeSize(20,18) flipped:NO drawingHandler:^BOOL(NSRect rect){
+        [NSColor.blackColor setStroke];
+        for(int n=0;n<2;n++){
+            NSBezierPath *p=[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1+n*7,3+n*4,11,8) xRadius:4 yRadius:4];
+            p.lineWidth=2; [p stroke];
+        }
+        return YES;
+    }];
+    i.template=YES;
+    return i;
+}
+@interface Linker : NSObject <NSApplicationDelegate, NSMenuDelegate> {
+@public
+    Engine engine;
+    NSDictionary *target;
+    NSMutableArray<NSDictionary *> *works;
+    BOOL paused, observing, busy;
+    NSInteger delay;
+    NSUInteger generation;
+    NSTimer *timer;
+    NSStatusItem *item;
+    NSWindow *window;
+    NSView *rows;
+    NSTextField *summary,*detail,*seconds,*destination,*approval;
+    NSButton *pauseButton,*login;
+    NSStepper *step;
+    NSMenuItem *mode,*active,*actual,*toggle;
+    NSString *reason;
+}
+@end
+
+@implementation Linker
+- (void)alert:(NSString *)s {
+    NSAlert *a=[NSAlert new]; a.messageText=s;
+    [NSApp activateIgnoringOtherApps:YES]; [a runModal];
+}
+- (void)save {
+    NSMutableDictionary *d=[@{@"works":works,@"delay":@(delay),@"paused":@(paused)} mutableCopy];
+    d[@"target"]=target;
+    [NSUserDefaults.standardUserDefaults setObject:d forKey:@"config"];
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"];
+    works=[d[@"works"] mutableCopy] ?: [NSMutableArray new];
+    target=d[@"target"]; paused=[d[@"paused"] boolValue]; delay=[d[@"delay"] integerValue] ?: 3;
+    item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    item.button.image=glyph();
+    NSMenu *m=[NSMenu new]; m.delegate=self; item.menu=m;
+    mode=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+    active=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+    actual=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+    [m addItem:NSMenuItem.separatorItem];
+    toggle=[m addItemWithTitle:@"" action:@selector(flip:) keyEquivalent:@""];
+    [m addItemWithTitle:@"重新检查并重试" action:@selector(retry:) keyEquivalent:@""];
+    [m addItemWithTitle:@"设置…" action:@selector(show:) keyEquivalent:@","];
+    [m addItemWithTitle:@"退出 App Launch Linker" action:@selector(exitTool:) keyEquivalent:@"q"];
+    for(NSMenuItem *entry in m.itemArray) if(entry.action) entry.target=self;
+    [self buildWindow];
+    observing=YES;
+    [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
+    [space().notificationCenter addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
+    [self sync:NO];
+    if(!d) [self show:nil];
+}
+- (void)shutdown {
+    if(!observing) return;
+    observing=NO; generation++;
+    [timer invalidate]; [space() removeObserver:self forKeyPath:@"runningApplications"];
+    [space().notificationCenter removeObserver:self];
+}
+- (void)applicationWillTerminate:(NSNotification *)n { [self shutdown]; }
+- (void)exitTool:(id)x { [self shutdown]; [NSApp terminate:nil]; }
+- (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)d context:(void *)c {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; });
+}
+- (void)wake:(NSNotification *)n { [self sync:NO]; }
+- (void)applicationDidBecomeActive:(NSNotification *)n { [self sync:NO]; }
+- (void)menuWillOpen:(NSMenu *)m { [self sync:NO]; }
+- (void)retry:(id)x { [self sync:YES]; }
+- (void)flip:(id)x { paused=!paused; [self save]; [self sync:YES]; }
+- (void)sync:(BOOL)retry {
+    if(!observing) return;
+    [timer invalidate]; timer=nil;
+    NSArray *apps=space().runningApplications;
+    NSMutableArray *names=[NSMutableArray new];
+    for(NSUInteger i=0;i<works.count;i++){
+        NSDictionary *d=works[i];
+        BOOL found=NO;
+        for(NSRunningApplication *a in apps) if(matches(a,d)){found=YES; break;}
+        BOOL enabled=[d[@"on"] boolValue];
+        if(found && enabled) [names addObject:nameOf(d)];
+        NSTextField *label=(NSTextField *)[rows viewWithTag:1000+i];
+        label.stringValue=!valid(d)?@"路径失效":!enabled?@"已禁用":found?@"运行中":@"未运行";
+    }
+    NSRunningApplication *app=nil;
+    BOOL conflict=NO;
+    for(NSRunningApplication *a in apps) if(!a.terminated && [a.bundleIdentifier isEqual:target[@"id"]]){
+        if(!matches(a,target) || app) conflict=YES;
+        else app=a;
+    }
+    NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
+        conflict?@"存在同标识的其他实例，已停止控制":nil;
+    double now=NSProcessInfo.processInfo.systemUptime;
+    Engine::Action action=engine.update(now,names.count>0,app.processIdentifier,paused || blocked!=nil,retry,(int)delay,app.finishedLaunching);
+    if(engine.issue==Engine::ok) reason=nil;
+    if(action==Engine::start){
+        NSUInteger token=++generation;
+        NSWorkspaceOpenConfiguration *c=[NSWorkspaceOpenConfiguration configuration];
+        c.activates=NO; c.createsNewApplicationInstance=NO;
+        [space() openApplicationAtURL:[NSURL fileURLWithPath:target[@"path"]] configuration:c
+          completionHandler:^(NSRunningApplication *result,NSError *error){
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if(token!=self->generation || !self->observing) return;
+                if(self->engine.pending==Engine::start && (error || !result)){
+                    self->engine.fail(); self->reason=error.localizedDescription ?: @"启动失败";
+                }
+                [self sync:NO];
+            });
+        }];
+    } else if(action==Engine::stop && !app.terminated && ![app terminate]){
+        engine.fail(); reason=@"目标拒绝退出";
+    }
+    double deadline=engine.due ?: engine.timeout;
+    if(deadline){
+        timer=[NSTimer timerWithTimeInterval:MAX(0.01,deadline-NSProcessInfo.processInfo.systemUptime)
+            repeats:NO block:^(NSTimer *t){ [self sync:NO]; }];
+        [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+    }
+    NSString *issue=reason ?: (engine.issue==Engine::disappeared?@"目标已退出，本轮不再重启":
+        engine.issue==Engine::launchFailed?@"启动超时或失败":engine.issue==Engine::quitFailed?@"退出超时或被拒绝":nil);
+    NSString *status=blocked ?: issue ?: (engine.pending==Engine::start?@"正在启动":
+        engine.pending==Engine::stop?@"已请求退出":engine.due?@"等待退出":app?@"运行中":@"未运行");
+    mode.title=paused?@"联动已暂停":@"联动已开启";
+    item.button.title=paused?@" Ⅱ":issue || (target && blocked)?@" !":@"";
+    toggle.title=paused?@"恢复联动":@"暂停联动";
+    pauseButton.title=toggle.title;
+    active.title=[@"工作中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
+    actual.title=[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
+    summary.stringValue=active.title; summary.toolTip=active.title;
+    detail.stringValue=actual.title; detail.toolTip=actual.title;
+    destination.stringValue=target[@"path"] ?: @"选择一个可正常退出的 .app，再添加工作应用";
+    destination.toolTip=destination.stringValue;
+    seconds.stringValue=[NSString stringWithFormat:@"退出延迟  %ld 秒",(long)delay]; step.integerValue=delay;
+    SMAppServiceStatus s=SMAppService.mainAppService.status;
+    login.state=s==SMAppServiceStatusEnabled?NSControlStateValueOn:s==SMAppServiceStatusRequiresApproval?NSControlStateValueMixed:NSControlStateValueOff;
+    approval.stringValue=s==SMAppServiceStatusRequiresApproval?@"等待系统批准":s==SMAppServiceStatusNotFound?@"系统未找到登录项":@"";
+}
+- (NSTextField *)label:(NSView *)v x:(int)x y:(int)y width:(int)w {
+    NSTextField *f=[NSTextField labelWithString:@""];
+    f.frame=NSMakeRect(x,y,w,22); f.lineBreakMode=NSLineBreakByTruncatingMiddle;
+    [v addSubview:f]; return f;
+}
+- (NSButton *)button:(NSString *)title action:(SEL)a view:(NSView *)v x:(int)x y:(int)y width:(int)w {
+    NSButton *b=[NSButton buttonWithTitle:title target:self action:a];
+    b.frame=NSMakeRect(x,y,w,32); [v addSubview:b]; return b;
+}
+- (void)buildWindow {
+    window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,506)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
+        backing:NSBackingStoreBuffered defer:NO];
+    window.title=@"App Launch Linker"; window.releasedWhenClosed=NO;
+    [window center];
+    NSView *v=window.contentView;
+    detail=[self label:v x:22 y:458 width:436]; detail.font=[NSFont boldSystemFontOfSize:15];
+    destination=[self label:v x:22 y:432 width:556];
+    destination.textColor=NSColor.secondaryLabelColor;
+    [self button:@"选择目标…" action:@selector(pick:) view:v x:458 y:454 width:124];
+    summary=[self label:v x:22 y:390 width:420];
+    [self button:@"添加工作应用…" action:@selector(add:) view:v x:435 y:386 width:147];
+    NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(22,191,556,188)];
+    scroll.hasVerticalScroller=YES; scroll.borderType=NSBezelBorder;
+    rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,530,184)];
+    scroll.documentView=rows; [v addSubview:scroll];
+    seconds=[self label:v x:22 y:151 width:120];
+    step=[[NSStepper alloc] initWithFrame:NSMakeRect(144,149,20,28)];
+    step.minValue=1; step.maxValue=5; step.target=self; step.action=@selector(changeDelay:); [v addSubview:step];
+    pauseButton=[self button:@"" action:@selector(flip:) view:v x:334 y:146 width:120];
+    [self button:@"手动重试" action:@selector(retry:) view:v x:460 y:146 width:122];
+    login=[NSButton checkboxWithTitle:@"登录时启动" target:self action:@selector(changeLogin:)];
+    login.allowsMixedState=YES; login.frame=NSMakeRect(22,108,128,24); [v addSubview:login];
+    approval=[self label:v x:158 y:107 width:220];
+    [self button:@"打开系统登录项…" action:@selector(system:) view:v x:400 y:101 width:182];
+    [self label:v x:22 y:69 width:560].stringValue=@"没有启用的工作应用在运行时，也会请求退出手动打开的目标。";
+    [self button:@"恢复默认…" action:@selector(reset:) view:v x:18 y:18 width:126];
+    [self button:@"准备卸载…" action:@selector(uninstall:) view:v x:446 y:18 width:136];
+    [self rebuild];
+}
+- (void)rebuild {
+    for(NSView *v in [rows.subviews copy]) [v removeFromSuperview];
+    int height=MAX(184,(int)works.count*38);
+    [rows setFrameSize:NSMakeSize(530,height)];
+    for(NSUInteger i=0;i<works.count;i++){
+        int y=height-36-(int)i*38;
+        NSDictionary *d=works[i];
+        NSButton *b=[NSButton checkboxWithTitle:nameOf(d) target:self action:@selector(enable:)];
+        b.frame=NSMakeRect(10,y+4,323,25); b.tag=i+1; b.toolTip=d[@"path"];
+        b.state=[d[@"on"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
+        [rows addSubview:b];
+        [self label:rows x:338 y:y+4 width:92].tag=1000+i;
+        [self button:@"移除" action:@selector(remove:) view:rows x:438 y:y width:85].tag=-(NSInteger)i-1;
+    }
+    [rows scrollPoint:NSMakePoint(0,height-184)];
+}
+- (void)show:(id)x {
+    [self sync:NO]; [window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self show:nil]; return YES;
+}
+- (void)changed { [self rebuild]; [self save]; [self sync:NO]; }
+- (void)changeDelay:(NSStepper *)x { delay=x.integerValue; engine.due=0; [self save]; [self sync:NO]; }
+- (void)enable:(NSButton *)x {
+    NSMutableDictionary *d=[works[x.tag-1] mutableCopy];
+    d[@"on"]=@(x.state==NSControlStateValueOn); works[x.tag-1]=d; [self changed];
+}
+- (void)remove:(NSButton *)x { [works removeObjectAtIndex:-x.tag-1]; [self changed]; }
+- (BOOL)insert:(NSURL *)url asTarget:(BOOL)isTarget {
+    NSURL *u=canonical(url);
+    NSString *key=identity(u);
+    if(!key || (!isTarget && [target[@"id"] isEqual:key])) return NO;
+    for(NSDictionary *d in works) if([d[@"id"] isEqual:key]) return NO;
+    NSDictionary *entry=@{@"id":key,@"path":u.path,@"on":@YES};
+    if(isTarget){
+        if([target[@"path"] isEqual:u.path]) return NO;
+        generation++; engine=Engine{}; target=entry;
+    } else [works addObject:entry];
+    [self changed]; return YES;
+}
+- (void)choose:(BOOL)isTarget {
+    NSOpenPanel *p=[NSOpenPanel openPanel];
+    p.directoryURL=[NSURL fileURLWithPath:@"/Applications"];
+    p.allowsMultipleSelection=!isTarget;
+    p.allowedContentTypes=@[UTTypeApplicationBundle];
+    p.message=isTarget?@"无工作应用运行时会自动请求退出此应用。":@"选择实际使用的主应用，可多选。";
+    if([p runModal]!=NSModalResponseOK) return;
+    NSMutableArray *bad=[NSMutableArray new];
+    for(NSURL *url in p.URLs) if(![self insert:url asTarget:isTarget]) [bad addObject:url.lastPathComponent];
+    if(bad.count) [self alert:[@"已跳过无效、重复或冲突的应用 · " stringByAppendingString:[bad componentsJoinedByString:@"、"]]];
+}
+- (void)pick:(id)x { [self choose:YES]; }
+- (void)add:(id)x { [self choose:NO]; }
+- (void)system:(id)x { [SMAppService openSystemSettingsLoginItems]; }
+- (void)setLoginEnabled:(BOOL)on completion:(void (^)(void))done {
+    if(busy) return;
+    busy=YES; login.enabled=NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        SMAppService *s=SMAppService.mainAppService;
+        NSError *error=nil;
+        BOOL success=on?[s registerAndReturnError:&error]:
+            (s.status==SMAppServiceStatusNotRegistered || [s unregisterAndReturnError:&error]);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->busy=NO; self->login.enabled=YES; [self sync:NO];
+            if(!success || (!on && s.status!=SMAppServiceStatusNotRegistered))
+                [self alert:error.localizedDescription ?: @"无法确认登录项已移除，请检查系统登录项"];
+            else if(done) done();
+        });
+    });
+}
+- (void)changeLogin:(id)x {
+    SMAppServiceStatus s=SMAppService.mainAppService.status;
+    [self setLoginEnabled:s!=SMAppServiceStatusEnabled && s!=SMAppServiceStatusRequiresApproval completion:nil];
+}
+- (void)reset:(id)x {
+    NSAlert *a=[NSAlert new]; a.messageText=@"清空应用、关闭登录启动、恢复 3 秒延迟并取消暂停？";
+    [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"恢复默认"];
+    if([a runModal]!=NSAlertSecondButtonReturn) return;
+    [self setLoginEnabled:NO completion:^{
+        self->generation++; self->target=nil; [self->works removeAllObjects];
+        self->engine=Engine{}; self->paused=NO; self->delay=3; [self changed];
+    }];
+}
+- (void)uninstall:(id)x {
+    NSAlert *a=[NSAlert new]; a.messageText=@"注销登录项并退出工具？";
+    a.informativeText=@"退出后，请将 App Launch Linker 拖到废纸篓。目标应用保持当前状态。";
+    a.showsSuppressionButton=YES; a.suppressionButton.title=@"同时清除联动配置";
+    [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"准备卸载"];
+    if([a runModal]!=NSAlertSecondButtonReturn) return;
+    paused=YES; [self sync:NO];
+    [self setLoginEnabled:NO completion:^{
+        if(a.suppressionButton.state==NSControlStateValueOn)
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"config"];
+        [self exitTool:nil];
+    }];
+}
+@end
+#ifndef TESTING
+int main() {
+    @autoreleasepool {
+        NSApplication *app=NSApplication.sharedApplication;
+        __attribute__((objc_precise_lifetime)) Linker *delegate=[Linker new];
+        app.delegate=delegate; [app run];
+    }
+}
+#endif
