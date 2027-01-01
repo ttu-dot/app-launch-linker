@@ -115,13 +115,18 @@ int main(int argc,char **argv){
             assert(picker.indexOfSelectedItem==0);
             [picker selectItemAtIndex:1]; [picker sendAction:picker.action to:picker.target];
             assert(screenMode(l->works[2])==1);
-            [picker selectItemAtIndex:2]; [picker sendAction:picker.action to:picker.target];
-            assert(screenMode(l->works[2])==2);
+            assert(picker.numberOfItems==2);
             assert([l->works[2][@"full"] boolValue] && !l->works[1][@"full"]);
+            NSMutableDictionary *legacy=[l->works[1] mutableCopy];
+            legacy[@"screenKey"]=@"F11"; legacy[@"full"]=@YES;
+            l->works[1]=legacy; [l save];
             [prefs synchronize];
         } else {
             testGuide(l);
             assert(l->works.count==10 && [l->works[2][@"full"] boolValue]);
+            NSDictionary *restored=[prefs dictionaryForKey:@"config"][@"works"][1];
+            assert(!restored[@"screenKey"] && [restored[@"full"] isEqual:@NO]);
+            assert(!screenMode(l->works[1]) && !l->sessions.count);
             for(int i=1;i<=10;i++) assert([l->works[i-1][@"path"] isEqual:canonical(fixture(i)).path]);
             [l->window setContentSize:l->window.contentMinSize];
             row(l,3);
@@ -142,7 +147,7 @@ int main(int argc,char **argv){
             key(l,NSRightArrowFunctionKey,124);
             assert(l->window.firstResponder==[l->rows viewWithTag:10003]);
             ModePicker *picker=(ModePicker *)l->window.firstResponder;
-            assert(picker.indexOfSelectedItem==2);
+            assert(picker.indexOfSelectedItem==1);
             [picker selectItemAtIndex:0]; [picker sendAction:picker.action to:picker.target];
             render(l); assert(![l->works[2][@"full"] boolValue]);
             key(l,NSRightArrowFunctionKey,124);
