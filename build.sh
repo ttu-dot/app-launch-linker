@@ -43,6 +43,15 @@ echo "$archs"
 [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
 if test -f tests/e2e.mm; then
   for f in WorkA WorkB Target; do bundle "$f" "$f" tests/fixture.mm; done
+  for n in {1..10}; do
+    dir="build/Work$n.app"
+    cp -R build/WorkA.app "$dir"
+    plutil -replace CFBundleIdentifier -string "io.github.ttu-dot.Work$n" "$dir/Contents/Info.plist"
+    codesign -s - --force "$dir"
+  done
+  bundle Layout Layout tests/layout.mm
+  build/Layout.app/Contents/MacOS/Launcher
+  build/Layout.app/Contents/MacOS/Launcher reopen
   bundle Harness Harness tests/e2e.mm
   build/Harness.app/Contents/MacOS/Launcher 2>build/test.log || { cat build/test.log; exit 1; }
   cat build/test.log
