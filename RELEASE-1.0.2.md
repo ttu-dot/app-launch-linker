@@ -1,4 +1,6 @@
-## v1.0.2 候选版 · 启动后全屏
+## [v1.0.2 正式版](https://github.com/ttu-dot/app-launch-linker/releases/tag/v1.0.2) · 启动后全屏
+
+ZIP SHA256 为 `daca342e25877e4b9fff1354cab989e15c598994034a4ee7100c2538ac189d80`。
 
 每个工作应用单独设置，默认关闭。退出旧版再替换应用，原有工作列表、勾选状态、暂停和延迟设置继续使用。
 
