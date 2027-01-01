@@ -1,4 +1,6 @@
-## v1.0.4 候选版 · 启动后全屏
+## v1.0.4 · 启动后全屏
+
+[下载通用安装包](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.4/App-Launch-Linker.zip) · [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.4/SHA256SUMS)
 
 每个工作应用可选「关闭全屏」「系统全屏」「F11（实验）」。原来已勾选的项目继续使用系统全屏，其余保持关闭。退出旧版再替换应用即可保留配置。修改选项后，彻底退出并重新启动对应的工作应用。
 
