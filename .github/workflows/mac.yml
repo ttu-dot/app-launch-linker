@@ -35,3 +35,22 @@ jobs:
           cmp build/SHA256SUMS downloaded/SHA256SUMS
           cat downloaded/SHA256SUMS
           bash verify.sh downloaded
+  intel:
+    if: github.event.repository.private == false
+    needs: check
+    runs-on: macos-26-intel
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: App-Launch-Linker
+          path: downloaded
+      - run: |
+          sw_vers
+          uname -m
+          mkdir build
+          bash verify.sh downloaded
+          plutil -extract CFBundleShortVersionString raw 'downloaded/App Launch Linker.app/Contents/Info.plist'

@@ -38,6 +38,41 @@ static NSImage *glyph() {
     [i setTemplate:YES];
     return i;
 }
+@interface WorkList : NSView
+@end
+@implementation WorkList
+- (BOOL)isFlipped { return YES; }
+@end
+
+@interface WorkButton : NSButton
+@end
+@implementation WorkButton
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)becomeFirstResponder {
+    BOOL ok=[super becomeFirstResponder];
+    if(ok) [self scrollRectToVisible:NSInsetRect(self.bounds,0,-4)];
+    return ok;
+}
+- (void)keyDown:(NSEvent *)event {
+    NSString *s=event.charactersIgnoringModifiers;
+    if(s.length==1){
+        NSInteger tag=self.tag;
+        switch([s characterAtIndex:0]){
+            case NSUpArrowFunctionKey: tag+=tag>0?-1:1; break;
+            case NSDownArrowFunctionKey: tag+=tag>0?1:-1; break;
+            case NSLeftArrowFunctionKey: tag=labs(tag); break;
+            case NSRightArrowFunctionKey: tag=-labs(tag); break;
+            case ' ': [self performClick:nil]; return;
+            default: [super keyDown:event]; return;
+        }
+        NSView *next=[self.superview viewWithTag:tag];
+        if([next isKindOfClass:WorkButton.class]) [self.window makeFirstResponder:next];
+        return;
+    }
+    [super keyDown:event];
+}
+@end
+
 @interface Linker : NSObject <NSApplicationDelegate, NSMenuDelegate> {
 @public
     Engine engine;
@@ -52,7 +87,7 @@ static NSImage *glyph() {
     NSWindow *window;
     NSView *rows;
     NSTextField *summary,*detail,*seconds,*destination,*approval;
-    NSButton *pauseButton,*login;
+    NSButton *pauseButton,*login,*addButton;
     NSStepper *step;
     NSMenuItem *mode,*active,*actual,*toggle;
     NSString *reason;
@@ -184,7 +219,7 @@ static NSImage *glyph() {
     pauseButton.title=toggle.title;
     active.title=[@"工作中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
     actual.title=[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
-    summary.stringValue=active.title; summary.toolTip=active.title;
+    summary.stringValue=[NSString stringWithFormat:@"工作应用 (%lu)    %@",(unsigned long)works.count,active.title]; summary.toolTip=active.title;
     detail.stringValue=actual.title; detail.toolTip=actual.title;
 #ifdef TESTING
     NSLog(@"%@ %@ %@",mode.title,active.title,actual.title);
@@ -207,9 +242,11 @@ static NSImage *glyph() {
 }
 - (void)buildWindow {
     window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,506)
-        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     window.title=@"App Launch Linker"; window.releasedWhenClosed=NO;
+    window.contentMinSize=NSMakeSize(600,480);
+    window.contentMaxSize=NSMakeSize(600,900);
     [window center];
     NSView *v=window.contentView;
     detail=[self label:v x:22 y:458 width:436]; detail.font=[NSFont boldSystemFontOfSize:15];
@@ -217,10 +254,14 @@ static NSImage *glyph() {
     destination.textColor=NSColor.secondaryLabelColor;
     [self button:@"选择目标…" action:@selector(pick:) view:v x:458 y:454 width:124];
     summary=[self label:v x:22 y:390 width:420];
-    [self button:@"添加工作应用…" action:@selector(add:) view:v x:435 y:386 width:147];
+    addButton=[self button:@"添加工作应用…" action:@selector(add:) view:v x:435 y:386 width:147];
+    for(NSView *control in v.subviews) control.autoresizingMask=NSViewMinYMargin;
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(22,191,556,188)];
+    scroll.autoresizingMask=NSViewHeightSizable;
+    scroll.scrollerStyle=NSScrollerStyleLegacy;
+    scroll.autohidesScrollers=NO;
     scroll.hasVerticalScroller=YES; scroll.borderType=NSBezelBorder;
-    rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,530,184)];
+    rows=[[WorkList alloc] initWithFrame:NSMakeRect(0,0,530,1)];
     scroll.documentView=rows; [v addSubview:scroll];
     seconds=[self label:v x:22 y:151 width:120];
     step=[[NSStepper alloc] initWithFrame:NSMakeRect(144,149,20,28)];
@@ -238,19 +279,34 @@ static NSImage *glyph() {
 }
 - (void)rebuild {
     for(NSView *v in [rows.subviews copy]) [v removeFromSuperview];
-    int height=MAX(184,(int)works.count*38);
-    [rows setFrameSize:NSMakeSize(530,height)];
+    [rows setFrameSize:NSMakeSize(530,MAX(1,(NSInteger)works.count*38))];
+    NSView *previous=addButton;
     for(NSUInteger i=0;i<works.count;i++){
-        int y=height-36-(int)i*38;
+        int y=(int)i*38+3;
         NSDictionary *d=works[i];
-        NSButton *b=[NSButton checkboxWithTitle:nameOf(d) target:self action:@selector(enable:)];
-        b.frame=NSMakeRect(10,y+4,323,25); b.tag=i+1; b.toolTip=d[@"path"];
+        WorkButton *b=[[WorkButton alloc] initWithFrame:NSMakeRect(10,y+4,318,25)];
+        [b setButtonType:NSButtonTypeSwitch];
+        b.title=nameOf(d); b.target=self; b.action=@selector(enable:);
+        b.lineBreakMode=NSLineBreakByTruncatingMiddle;
+        b.tag=i+1; b.toolTip=d[@"path"];
         b.state=[d[@"on"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
         [rows addSubview:b];
-        [self label:rows x:338 y:y+4 width:92].tag=1000+i;
-        [self button:@"移除" action:@selector(remove:) view:rows x:438 y:y width:85].tag=-(NSInteger)i-1;
+        [self label:rows x:338 y:y+5 width:92].tag=1000+i;
+        WorkButton *remove=[[WorkButton alloc] initWithFrame:NSMakeRect(438,y,85,32)];
+        remove.title=@"移除"; remove.target=self; remove.action=@selector(remove:);
+        remove.bezelStyle=NSBezelStyleRounded; remove.tag=-(NSInteger)i-1;
+        [rows addSubview:remove];
+        previous.nextKeyView=b; b.nextKeyView=remove; previous=remove;
     }
-    [rows scrollPoint:NSMakePoint(0,height-184)];
+    previous.nextKeyView=step;
+    [rows scrollPoint:NSZeroPoint];
+}
+- (void)reveal:(NSInteger)index {
+    if(!works.count) { [window makeFirstResponder:addButton]; return; }
+    NSInteger i=MIN(index,(NSInteger)works.count-1);
+    NSView *b=[rows viewWithTag:i+1];
+    [window makeFirstResponder:b];
+    [rows scrollRectToVisible:NSMakeRect(0,i*38,530,38)];
 }
 - (void)show:(id)x {
     [self sync:NO]; [window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
@@ -262,30 +318,35 @@ static NSImage *glyph() {
 - (void)changeDelay:(NSStepper *)x { delay=x.integerValue; engine.due=0; [self save]; [self sync:NO]; }
 - (void)enable:(NSButton *)x {
     NSMutableDictionary *d=[works[x.tag-1] mutableCopy];
-    d[@"on"]=@(x.state==NSControlStateValueOn); works[x.tag-1]=d; [self changed];
+    d[@"on"]=@(x.state==NSControlStateValueOn); works[x.tag-1]=d; [self save]; [self sync:NO];
 }
-- (void)remove:(NSButton *)x { [works removeObjectAtIndex:-x.tag-1]; [self changed]; }
+- (void)remove:(NSButton *)x { NSInteger index=-x.tag-1; [works removeObjectAtIndex:index]; [self changed]; [self reveal:index]; }
 - (BOOL)insert:(NSURL *)url asTarget:(BOOL)isTarget {
     NSURL *u=canonical(url);
     NSString *key=identity(u);
     if(!key || (!isTarget && [target[@"id"] isEqual:key])) return NO;
-    for(NSDictionary *d in works) if([d[@"id"] isEqual:key]) return NO;
+    for(NSUInteger i=0;i<works.count;i++) if([works[i][@"id"] isEqual:key]){
+        [self reveal:i]; return NO;
+    }
     NSDictionary *entry=@{@"id":key,@"path":u.path,@"on":@YES};
     if(isTarget){
         if([target[@"path"] isEqual:u.path]) return NO;
         generation++; engine=Engine{}; target=entry;
     } else [works addObject:entry];
-    [self changed]; return YES;
+    [self changed]; if(!isTarget) [self reveal:works.count-1]; return YES;
 }
-- (void)choose:(BOOL)isTarget {
+- (NSArray<NSURL *> *)selectedURLs:(BOOL)isTarget {
     NSOpenPanel *p=[NSOpenPanel openPanel];
     p.directoryURL=[NSURL fileURLWithPath:@"/Applications"];
     p.allowsMultipleSelection=!isTarget;
     p.allowedContentTypes=@[UTTypeApplicationBundle];
     p.message=isTarget?@"无工作应用运行时会自动请求退出此应用。":@"选择实际使用的主应用，可多选。";
-    if([p runModal]!=NSModalResponseOK) return;
+    return [p runModal]==NSModalResponseOK?p.URLs:@[];
+}
+- (void)choose:(BOOL)isTarget {
+    NSArray *selection=[self selectedURLs:isTarget];
     NSMutableArray *bad=[NSMutableArray new];
-    for(NSURL *url in p.URLs) if(![self insert:url asTarget:isTarget]) [bad addObject:url.lastPathComponent];
+    for(NSURL *url in selection) if(![self insert:url asTarget:isTarget]) [bad addObject:url.lastPathComponent];
     if(bad.count) [self alert:[@"已跳过无效、重复或冲突的应用 · " stringByAppendingString:[bad componentsJoinedByString:@"、"]]];
 }
 - (void)pick:(id)x { [self choose:YES]; }
