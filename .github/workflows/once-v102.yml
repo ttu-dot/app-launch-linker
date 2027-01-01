@@ -1,0 +1,32 @@
+name: Publish verified v1.0.2 once
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/once-v102.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'ttu-dot/app-launch-linker' && github.event.repository.private == false && github.event.head_commit.message == 'Publish verified v1.0.2 once' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish only the approved v1.0.2 ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ttu-dot/app-launch-linker
+        run: |
+          set -euo pipefail
+          gh api repos/ttu-dot/app-launch-linker/actions/artifacts/18390725647/zip > artifact.zip
+          echo '5507509c901a359d53aa382787a8d3638b0597efb6f17c931de96deefb3cc13f  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip App-Launch-Linker.zip > App-Launch-Linker.zip
+          unzip -p artifact.zip SHA256SUMS > SHA256SUMS
+          echo 'daca342e25877e4b9fff1354cab989e15c598994034a4ee7100c2538ac189d80  App-Launch-Linker.zip' | cmp - SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create v1.0.2 --target c9f90632d643989c3f9052bb507c4ed87bc5844f --title 'App Launch Linker 1.0.2' --notes '新增每个工作应用独立的「启动后全屏」，默认关闭。仅尝试系统原生全屏，不模拟 F11。仅为指定应用授权，不要授予全局控制。无法确认权限、窗口或按钮不支持时跳过，原联动继续运行。退出旧版后直接替换，保留配置。仅 ad-hoc 签名，未经 Apple 公证。
+
+          [ARM macOS 27.0.1](https://github.com/ttu-dot/app-launch-linker/actions/runs/53111224541) 和 [Intel macOS 26.7.3](https://github.com/ttu-dot/app-launch-linker/actions/runs/53111224505) 已通过联动回归及自制窗口在自身进程进入原生全屏的测试。授权拒绝、等待、切换和取消等采用模拟测试。尚未实测 macOS 27.3 分应用授权、跨应用 AX 写入、独立 Space 或真实 RawTherapee。
+
+          [安装和权限说明](https://github.com/ttu-dot/app-launch-linker/blob/main/RELEASE-1.0.2.md)' App-Launch-Linker.zip SHA256SUMS
