@@ -17,6 +17,10 @@ struct Engine {
     Action update(double now, bool work, int target, bool pause = false,
                   bool retry = false, int delay = 3, bool ready = true) {
         bool unexpected = pid && !target && demand && work && !paused && !quitting;
+        if (pending == start && pid && !target) {
+            pending = none;
+            timeout = 0;
+        }
         if (retry || paused || work != demand || pid != target) {
             issue = ok;
             due = 0;

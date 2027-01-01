@@ -47,6 +47,7 @@ static NSImage *glyph() {
     NSInteger delay;
     NSUInteger generation;
     NSTimer *timer;
+    NSRunningApplication *launching;
     NSStatusItem *item;
     NSWindow *window;
     NSView *rows;
@@ -94,6 +95,7 @@ static NSImage *glyph() {
 - (void)shutdown {
     if(!observing) return;
     observing=NO; generation++;
+    [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
     [timer invalidate]; [space() removeObserver:self forKeyPath:@"runningApplications"];
     [space().notificationCenter removeObserver:self];
 }
@@ -129,6 +131,13 @@ static NSImage *glyph() {
     }
     NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
         conflict?@"存在同标识的其他实例，已停止控制":nil;
+    if(launching && (launching!=app || app.finishedLaunching)){
+        [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
+    }
+    if(!launching && app && !app.finishedLaunching){
+        launching=app;
+        [launching addObserver:self forKeyPath:@"finishedLaunching" options:0 context:nullptr];
+    }
     double now=NSProcessInfo.processInfo.systemUptime;
     Engine::Action action=engine.update(now,names.count>0,app.processIdentifier,paused || blocked!=nil,retry,(int)delay,app.finishedLaunching);
     if(engine.issue==Engine::ok) reason=nil;

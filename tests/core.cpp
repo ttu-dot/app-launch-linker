@@ -54,5 +54,12 @@ int main() {
     assert(e.update(1322,true,0)==E::start);
     assert(!e.update(1323,false,11,true));
     assert(!e.due);
+    E race;
+    assert(race.update(0,true,0)==E::start);
+    race.update(1,true,23,false,false,3,false);
+    assert(race.pending==E::start);
+    assert(!race.update(2,true,0));
+    assert(race.pending==E::none && race.issue==E::disappeared);
+    assert(race.update(3,true,0,false,true)==E::start);
     std::cout<<"32 snapshots + virtual clock races passed\n";
 }
