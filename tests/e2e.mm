@@ -39,7 +39,7 @@ static void quit(NSString *name){
 }
 int main(){
     @autoreleasepool {
-        alarm(95); NSLog(@"Starting AppKit harness");
+        alarm(170); NSLog(@"Starting AppKit harness");
         [NSApplication sharedApplication];
         [NSApp finishLaunching];
         NSLog(@"Harness ready");
@@ -53,7 +53,7 @@ int main(){
         assert(![l insert:url(@"Target") asTarget:NO]);
         assert([l insert:url(@"WorkA") asTarget:NO]);
         assert(![l insert:url(@"WorkA") asTarget:NO]);
-        assert([l insert:url(@"WorkB") asTarget:NO]);
+        assert([l insert:url(@"WorkB 2027") asTarget:NO]);
         assert(l->rows.subviews.count==6);
         [(NSButton *)[l->rows viewWithTag:1] performClick:nil];
         assert(![l->works[0][@"on"] boolValue]);
@@ -64,31 +64,61 @@ int main(){
         __block BOOL off=NO;
         [l applyLoginEnabled:NO completion:^{off=YES;}];
         checkUntil(__LINE__,^BOOL{ return off; });
+        assert([l insert:url(@"图像 Studio") asTarget:NO]);
+        NSDictionary *entry=l->works[2];
+        BOOL ok=NO;
+        NSURL *chosen=url(@"图像 Studio");
+        NSURL *alias=url(@"Shortcut");
+        assert([NSFileManager.defaultManager createSymbolicLinkAtURL:alias withDestinationURL:chosen error:nil]);
+        assert(![l insert:alias asTarget:NO]);
+        matchWork(entry,entry[@"id"],alias,nil,NO,&ok); assert(ok);
+        [NSFileManager.defaultManager removeItemAtURL:alias error:nil];
+        matchWork(entry,@"another.id",chosen,nil,NO,&ok); assert(!ok);
+        matchWork(entry,nil,chosen,nil,NO,&ok); assert(ok);
+        matchWork(entry,entry[@"id"],url(@"WorkA"),nil,YES,&ok); assert(!ok);
+        matchWork(entry,entry[@"id"],nil,nil,YES,&ok); assert(!ok);
+        matchWork(entry,entry[@"id"],nil,nil,NO,&ok); assert(ok);
+        matchWork(entry,nil,nil,mainExecutable(chosen),NO,&ok); assert(ok);
+        matchWork(entry,nil,nil,mainExecutable(url(@"WorkA")),NO,&ok); assert(!ok);
+        NSDictionary *missing=@{@"id":@"",@"path":chosen.path};
+        matchWork(missing,nil,chosen,nil,NO,&ok); assert(ok);
+        matchWork(missing,nil,url(@"WorkA"),nil,NO,&ok); assert(!ok);
+        for(NSString *name in @[@"WorkA",@"WorkB 2027",@"图像 Studio"]){
+            assert(!findApp(@"Target"));
+            launch(name);
+            checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:name]; });
+            assert([[l diagnosticText] containsString:@"PID "]);
+            quit(name);
+            checkUntil(__LINE__,^BOOL{ return !findApp(@"Target") && l->engine.pending==Engine::none; });
+            NSLog(@"Independent launch passed %@",name);
+        }
+        [(NSButton *)[l->rows viewWithTag:-103] performClick:nil];
+        assert(l->works.count==2);
         spin(.5);
         pid_t front=space().frontmostApplication.processIdentifier;
-        launch(@"WorkA"); launch(@"WorkB");
-        checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:@"WorkB"] && [l->summary.stringValue containsString:@"WorkA"]; });
+        launch(@"WorkA"); launch(@"WorkB 2027");
+        checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:@"WorkB 2027"] && [l->summary.stringValue containsString:@"WorkA"]; });
         pid_t pid=findApp(@"Target").processIdentifier;
         assert(space().frontmostApplication.processIdentifier==front);
         [l->window close]; quit(@"WorkA"); spin(3.3);
         assert(pid==findApp(@"Target").processIdentifier);
-        quit(@"WorkB"); spin(1); launch(@"WorkA"); spin(2.5);
+        quit(@"WorkB 2027"); spin(1); launch(@"WorkA"); spin(2.5);
         assert(pid==findApp(@"Target").processIdentifier);
         [l show:nil];
         quit(@"WorkA"); [l->pauseButton performClick:nil]; spin(3.3);
         assert(pid==findApp(@"Target").processIdentifier);
         [l->pauseButton performClick:nil];
         checkUntil(__LINE__,^BOOL{ return !findApp(@"Target"); });
-        launch(@"WorkB");
+        launch(@"WorkB 2027");
         checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching; });
         spin(.5); quit(@"Target"); spin(1);
         assert(!findApp(@"Target") && l->engine.issue==Engine::disappeared);
         [l retry:nil];
         checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching; });
-        [(NSButton *)[l->rows viewWithTag:-2] performClick:nil];
+        [(NSButton *)[l->rows viewWithTag:-102] performClick:nil];
         assert(l->rows.subviews.count==3);
         checkUntil(__LINE__,^BOOL{ return !findApp(@"Target"); });
-        assert(findApp(@"WorkB")); quit(@"WorkB");
+        assert(findApp(@"WorkB 2027")); quit(@"WorkB 2027");
         [l shutdown]; assert(!l->observing && !l->timer.valid);
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"config"];
         NSLog(@"fixture integration passed");

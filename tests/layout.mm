@@ -30,7 +30,7 @@ static NSURL *fixture(int i){
 @end
 static void row(Linker *l,int n){
     render(l);
-    NSView *b=[l->rows viewWithTag:n], *r=[l->rows viewWithTag:-n];
+    NSView *b=[l->rows viewWithTag:n], *r=[l->rows viewWithTag:-100-n];
     NSLog(@"Layout count=%lu row=%d frame=%@ viewport=%@ checkbox=%d remove=%d",
         (unsigned long)l->works.count,n,NSStringFromRect(b.frame),NSStringFromRect(l->rows.visibleRect),reachable(b),reachable(r));
     assert(reachable(b) && reachable(r) && reachable(l->addButton));
@@ -83,7 +83,7 @@ int main(int argc,char **argv){
             key(l,' ',49); render(l); assert(![l->works[2][@"on"] boolValue]);
             key(l,' ',49); render(l); assert([l->works[2][@"on"] boolValue]);
             key(l,NSRightArrowFunctionKey,124);
-            assert(l->window.firstResponder==[l->rows viewWithTag:-3]);
+            assert(l->window.firstResponder==[l->rows viewWithTag:-103]);
             key(l,' ',49); render(l);
             assert(l->works.count==9 && [l->works[2][@"path"] isEqual:canonical(fixture(4)).path]);
             assert([prefs dictionaryForKey:@"config"][@"works"] && [[prefs dictionaryForKey:@"config"][@"works"] count]==9);

@@ -42,7 +42,9 @@ archs=$(lipo -archs "build/App Launch Linker.app/Contents/MacOS/Launcher")
 echo "$archs"
 [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
 if test -f tests/e2e.mm; then
-  for f in WorkA WorkB Target; do bundle "$f" "$f" tests/fixture.mm; done
+  for f in WorkA Target; do bundle "$f" "$f" tests/fixture.mm; done
+  bundle "WorkB 2027" WorkB tests/fixture.mm
+  bundle "图像 Studio" WorkC tests/fixture.mm
   for n in {1..10}; do
     dir="build/Work$n.app"
     cp -R build/WorkA.app "$dir"

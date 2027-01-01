@@ -11,20 +11,87 @@ static NSString *identity(NSURL *u) {
     NSDictionary *d=[NSDictionary dictionaryWithContentsOfURL:info];
     NSString *exe=d[@"CFBundleExecutable"], *key=d[@"CFBundleIdentifier"];
     if (![d[@"CFBundlePackageType"] isEqual:@"APPL"] ||
-        ![exe isKindOfClass:NSString.class] || ![key isKindOfClass:NSString.class] ||
-        ![exe isEqual:exe.lastPathComponent] || !key.length ||
+        ![exe isKindOfClass:NSString.class] || (key && ![key isKindOfClass:NSString.class]) ||
+        ![exe isEqual:exe.lastPathComponent] ||
         [key isEqual:NSBundle.mainBundle.bundleIdentifier] ||
         ![NSFileManager.defaultManager isExecutableFileAtPath:
           [[u URLByAppendingPathComponent:@"Contents/MacOS"] URLByAppendingPathComponent:exe].path]) return nil;
-    return key;
+    return key ?: @"";
 }
 static NSString *nameOf(NSDictionary *d) { return [d[@"path"] lastPathComponent] ?: @"尚未选择"; }
 static BOOL valid(NSDictionary *d) {
     return d && [identity([NSURL fileURLWithPath:d[@"path"]]) isEqual:d[@"id"]];
 }
+static NSString *normalized(NSURL *u) {
+    return canonical(u).path.precomposedStringWithCanonicalMapping;
+}
+static NSURL *mainExecutable(NSURL *u) {
+    NSDictionary *info=[NSDictionary dictionaryWithContentsOfURL:[u URLByAppendingPathComponent:@"Contents/Info.plist"]];
+    NSString *exe=info[@"CFBundleExecutable"];
+    if(![exe isKindOfClass:NSString.class] || !exe.length || ![exe isEqual:exe.lastPathComponent]) return nil;
+    return [[u URLByAppendingPathComponent:@"Contents/MacOS"] URLByAppendingPathComponent:exe];
+}
 static BOOL matches(NSRunningApplication *a, NSDictionary *d) {
     return !a.terminated && [a.bundleIdentifier isEqual:d[@"id"]] &&
-        [canonical(a.bundleURL).path isEqual:d[@"path"]];
+        [normalized(a.bundleURL) isEqual:normalized([NSURL fileURLWithPath:d[@"path"]])];
+}
+// Work apps may be reported without one of their two identity fields.
+// A known conflicting ID always vetoes a path match. A missing ID never
+// permits a name or prefix match. Only a target with both fields is controlled.
+static NSString *matchWork(NSDictionary *d, NSString *key, NSURL *bundle, NSURL *exe,
+                           BOOL multiple, BOOL *found) {
+    *found=NO;
+    NSURL *chosen=[NSURL fileURLWithPath:d[@"path"]];
+    BOOL samePath=[normalized(chosen) isEqual:normalized(bundle)];
+    BOOL sameID=key.length && [key isEqual:d[@"id"]];
+    BOOL mainOnly=!bundle && exe && [normalized(mainExecutable(chosen)) isEqual:normalized(exe)];
+    if(!sameID && !samePath && !mainOnly) return nil;
+    if(key.length && [d[@"id"] length] && !sameID) return @"标识不同";
+    if(samePath || mainOnly){
+        *found=YES;
+        return mainOnly?@"主程序路径":sameID?@"标识和路径":@"应用路径";
+    }
+    if(!sameID || multiple) return @"安装冲突";
+    if(bundle && ![bundle.pathComponents containsObject:@"AppTranslocation"] &&
+       [NSFileManager.defaultManager fileExistsAtPath:chosen.path]) return @"路径不同";
+    *found=YES;
+    return @"唯一标识";
+}
+static NSString *workState(NSDictionary *d, NSArray<NSRunningApplication *> *apps,
+                           NSMutableString *report, BOOL *found) {
+    NSString *key=d[@"id"], *reason=nil;
+    *found=NO;
+    NSArray *identified=key.length?[NSRunningApplication runningApplicationsWithBundleIdentifier:key]:@[];
+    NSMutableArray *candidates=[identified mutableCopy];
+    NSURL *chosen=[NSURL fileURLWithPath:d[@"path"]];
+    NSString *chosenPath=normalized(chosen), *exePath=normalized(mainExecutable(chosen));
+    for(NSRunningApplication *a in apps){
+        if(a.terminated) continue;
+        if([a.bundleIdentifier isEqual:key] ||
+           [normalized(a.bundleURL) isEqual:chosenPath] ||
+           (!a.bundleURL && [normalized(a.executableURL) isEqual:exePath])){
+            if(![candidates containsObject:a]) [candidates addObject:a];
+        }
+    }
+    BOOL multiple=identified.count>1;
+    for(NSRunningApplication *a in candidates){
+        if(a.terminated) continue;
+        if(key.length && ![normalized(a.bundleURL) isEqual:chosenPath]){
+            NSMutableSet *locations=[NSMutableSet set];
+            for(NSURL *u in [space() URLsForApplicationsWithBundleIdentifier:key])
+                if([NSFileManager.defaultManager fileExistsAtPath:u.path] && ![u.pathComponents containsObject:@"AppTranslocation"])
+                    [locations addObject:normalized(u)];
+            multiple=multiple || locations.count>1;
+        }
+        BOOL ok=NO;
+        NSString *why=matchWork(d,a.bundleIdentifier,a.bundleURL,a.executableURL,multiple,&ok);
+        if(!why) continue;
+        if(report) [report appendFormat:@"\n  PID %d · %@ · %@ · %@ · %@",a.processIdentifier,
+            a.bundleIdentifier ?: @"无标识",a.bundleURL.path ?: @"无包路径",a.executableURL.path ?: @"无程序路径",why];
+        if(ok || !reason) reason=why;
+        *found=*found || ok;
+    }
+    return reason ?: (valid(d)?@"未运行":@"路径失效");
 }
 static NSImage *glyph() {
     NSImage *i=[NSImage imageWithSize:NSMakeSize(20,18) flipped:NO drawingHandler:^BOOL(NSRect rect){
@@ -57,6 +124,7 @@ static NSImage *glyph() {
     NSString *s=event.charactersIgnoringModifiers;
     if(s.length==1){
         NSInteger tag=self.tag;
+        if(tag<0) tag+=100;
         switch([s characterAtIndex:0]){
             case NSUpArrowFunctionKey: tag+=tag>0?-1:1; break;
             case NSDownArrowFunctionKey: tag+=tag>0?1:-1; break;
@@ -65,6 +133,7 @@ static NSImage *glyph() {
             case ' ': [self performClick:nil]; return;
             default: [super keyDown:event]; return;
         }
+        if(tag<0) tag-=100;
         NSView *next=[self.superview viewWithTag:tag];
         if([next isKindOfClass:WorkButton.class]) [self.window makeFirstResponder:next];
         return;
@@ -152,11 +221,12 @@ static NSImage *glyph() {
     for(NSUInteger i=0;i<works.count;i++){
         NSDictionary *d=works[i];
         BOOL found=NO;
-        for(NSRunningApplication *a in apps) if(matches(a,d)){found=YES; break;}
+        NSString *why=workState(d,apps,nil,&found);
         BOOL enabled=[d[@"on"] boolValue];
         if(found && enabled) [names addObject:nameOf(d)];
         NSTextField *label=(NSTextField *)[rows viewWithTag:1000+i];
-        label.stringValue=!valid(d)?@"路径失效":!enabled?@"已禁用":found?@"运行中":@"未运行";
+        label.stringValue=!enabled?@"已禁用":found?@"运行中":why;
+        label.toolTip=why;
     }
     NSRunningApplication *app=nil;
     BOOL conflict=NO;
@@ -274,6 +344,7 @@ static NSImage *glyph() {
     [self button:@"打开系统登录项…" action:@selector(system:) view:v x:400 y:101 width:182];
     [self label:v x:22 y:69 width:560].stringValue=@"没有启用的工作应用在运行时，也会请求退出手动打开的目标。";
     [self button:@"恢复默认…" action:@selector(reset:) view:v x:18 y:18 width:126];
+    [self button:@"匹配诊断…" action:@selector(diagnose:) view:v x:153 y:18 width:126];
     [self button:@"准备卸载…" action:@selector(uninstall:) view:v x:446 y:18 width:136];
     [self rebuild];
 }
@@ -294,7 +365,7 @@ static NSImage *glyph() {
         [self label:rows x:338 y:y+5 width:92].tag=1000+i;
         WorkButton *remove=[[WorkButton alloc] initWithFrame:NSMakeRect(438,y,85,32)];
         remove.title=@"移除"; remove.target=self; remove.action=@selector(remove:);
-        remove.bezelStyle=NSBezelStyleRounded; remove.tag=-(NSInteger)i-1;
+        remove.bezelStyle=NSBezelStyleRounded; remove.tag=-(NSInteger)i-101;
         [rows addSubview:remove];
         previous.nextKeyView=b; b.nextKeyView=remove; previous=remove;
     }
@@ -320,12 +391,12 @@ static NSImage *glyph() {
     NSMutableDictionary *d=[works[x.tag-1] mutableCopy];
     d[@"on"]=@(x.state==NSControlStateValueOn); works[x.tag-1]=d; [self save]; [self sync:NO];
 }
-- (void)remove:(NSButton *)x { NSInteger index=-x.tag-1; [works removeObjectAtIndex:index]; [self changed]; [self reveal:index]; }
+- (void)remove:(NSButton *)x { NSInteger index=-x.tag-101; [works removeObjectAtIndex:index]; [self changed]; [self reveal:index]; }
 - (BOOL)insert:(NSURL *)url asTarget:(BOOL)isTarget {
     NSURL *u=canonical(url);
     NSString *key=identity(u);
-    if(!key || (!isTarget && [target[@"id"] isEqual:key])) return NO;
-    for(NSUInteger i=0;i<works.count;i++) if([works[i][@"id"] isEqual:key]){
+    if(!key || (isTarget && !key.length) || (!isTarget && ([target[@"id"] isEqual:key] || [target[@"path"] isEqual:u.path]))) return NO;
+    for(NSUInteger i=0;i<works.count;i++) if((key.length && [works[i][@"id"] isEqual:key]) || [works[i][@"path"] isEqual:u.path]){
         [self reveal:i]; return NO;
     }
     NSDictionary *entry=@{@"id":key,@"path":u.path,@"on":@YES};
@@ -351,6 +422,35 @@ static NSImage *glyph() {
 }
 - (void)pick:(id)x { [self choose:YES]; }
 - (void)add:(id)x { [self choose:NO]; }
+- (NSString *)diagnosticText {
+    NSMutableString *out=[NSMutableString stringWithFormat:@"%@ · %@",mode.title,actual.title];
+    NSArray *apps=space().runningApplications;
+    for(NSDictionary *d in works){
+        [out appendFormat:@"\n\n%@ · %@ · %@",[d[@"on"] boolValue]?@"启用":@"禁用",d[@"path"],d[@"id"]];
+        BOOL found=NO;
+        NSString *why=workState(d,apps,out,&found);
+        [out appendFormat:@"\n%@ · %@",found?@"匹配":@"未匹配",why];
+    }
+    return out;
+}
+- (void)diagnose:(id)sender {
+    [self sync:NO];
+    NSString *report=[self diagnosticText];
+    NSAlert *a=[NSAlert new];
+    a.messageText=@"工作应用匹配诊断";
+    a.informativeText=@"仅本次检查。分享前请遮盖路径中的用户名。";
+    NSScrollView *box=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,430,215)];
+    box.hasVerticalScroller=YES;
+    NSTextView *view=[[NSTextView alloc] initWithFrame:NSMakeRect(0,0,405,215)];
+    view.editable=NO; view.selectable=YES; view.string=report;
+    view.verticallyResizable=YES; view.textContainer.widthTracksTextView=YES;
+    box.documentView=view; a.accessoryView=box;
+    [a addButtonWithTitle:@"关闭"]; [a addButtonWithTitle:@"复制诊断"];
+    if([a runModal]==NSAlertSecondButtonReturn){
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:report forType:NSPasteboardTypeString];
+    }
+}
 - (void)system:(id)x { [SMAppService openSystemSettingsLoginItems]; }
 - (void)applyLoginEnabled:(BOOL)on completion:(void (^)(void))done {
     if(busy) return;
