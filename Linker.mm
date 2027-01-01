@@ -279,10 +279,10 @@ static NSImage *glyph() {
         SMAppService *s=SMAppService.mainAppService;
         NSError *error=nil;
         BOOL success=on?[s registerAndReturnError:&error]:
-            (s.status==SMAppServiceStatusNotRegistered || [s unregisterAndReturnError:&error]);
+            (s.status==SMAppServiceStatusNotRegistered || s.status==SMAppServiceStatusNotFound || [s unregisterAndReturnError:&error]);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->busy=NO; self->login.enabled=YES; [self sync:NO];
-            if(!success || (!on && s.status!=SMAppServiceStatusNotRegistered))
+            if(!success || (!on && s.status!=SMAppServiceStatusNotRegistered && s.status!=SMAppServiceStatusNotFound))
                 [self alert:error.localizedDescription ?: @"无法确认登录项已移除，请检查系统登录项"];
             else if(done) done();
         });

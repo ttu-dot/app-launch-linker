@@ -55,8 +55,15 @@ int main(){
         assert(![l insert:url(@"WorkA") asTarget:NO]);
         assert([l insert:url(@"WorkB") asTarget:NO]);
         assert(l->rows.subviews.count==6);
+        [(NSButton *)[l->rows viewWithTag:1] performClick:nil];
+        assert(![l->works[0][@"on"] boolValue]);
+        [(NSButton *)[l->rows viewWithTag:1] performClick:nil];
+        assert([l->works[0][@"on"] boolValue]);
         NSLog(@"login status %ld",(long)SMAppService.mainAppService.status);
         assert(SMAppService.mainAppService.status!=SMAppServiceStatusEnabled);
+        __block BOOL off=NO;
+        [l applyLoginEnabled:NO completion:^{off=YES;}];
+        checkUntil(__LINE__,^BOOL{ return off; });
         spin(.5);
         pid_t front=space().frontmostApplication.processIdentifier;
         launch(@"WorkA"); launch(@"WorkB");

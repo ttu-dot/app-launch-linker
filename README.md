@@ -4,7 +4,7 @@
 
 ## 安装和使用
 
-1. 从 [Releases](https://github.com/ttu-dot/app-launch-linker/releases) 下载 App-Launch-Linker.zip 和 SHA256SUMS，在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
+1. 从 [Releases](https://github.com/ttu-dot/app-launch-linker/releases) 下载 App-Launch-Linker.zip 和 SHA256SUMS（若尚未发布，登录 GitHub 后在最新成功的 [Actions](https://github.com/ttu-dot/app-launch-linker/actions) 页面下载 App-Launch-Linker 附件，解开外层 ZIP 获取这两个文件），在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
 2. 软件仅做 ad-hoc 签名，未经 Apple 公证。若系统阻止打开，确认信任来源后可在“系统设置 → 隐私与安全性”查找“仍要打开”。若提示恶意软件或损坏，请停止。无需关闭系统安全保护。
 3. 先暂停联动，在设置中选择目标，再多选工作应用，勾选需要启用的项目，最后恢复联动。菜单栏的双环图标可打开设置。按实际主应用包路径和 Bundle ID 匹配，升级或移动后请重新选择。目标更换后旧目标不再受控。
 4. 延迟可设为 1 至 5 秒。没有启用的工作应用运行时，手动启动的目标也会收到退出请求，包括删除最后一项时。请勿选择不希望自动退出的应用。要单独使用目标，先暂停。暂停会保留到下次启动，也会取消未发出的退出请求。已发出的系统请求无法撤回。
@@ -26,3 +26,7 @@
 [Actions 日志](https://github.com/ttu-dot/app-launch-linker/actions) 记录实际系统版本、状态机和自制应用测试结果。发布说明列出通过的验证。未在 macOS 27.3.1、用户的 M1 MacBook Air、真实第三方应用或设备上验证。未验证实际登录重启、授权弹窗、真实睡眠唤醒和手动 GUI 观感。双架构检查不代表已实测 Intel。
 
 Apache-2.0，见 [LICENSE](LICENSE)。
+
+## 1.0.0 候选版测试记录
+
+[macOS 27.0.1 arm64 首次通过记录](https://github.com/ttu-dot/app-launch-linker/actions/runs/53103777872) 包括两款自制工作应用同时启动、目标 PID 和前台核对、设置窗口关闭、延迟内重开、暂停恢复、目标手动退出与重试、移除最后一个活动项、停止观察和解压后实际启动退出。早期一轮等待超时，增加分步日志后通过，未确定原超时原因。登录项只检查测试环境状态，未将测试应用注册为登录项。
