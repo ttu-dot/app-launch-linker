@@ -94,6 +94,7 @@ static NSString *workState(NSDictionary *d, NSArray<NSRunningApplication *> *app
     }
     return reason ?: (valid(d)?@"未运行":@"路径失效");
 }
+#import "FullScreen.h"
 static NSImage *glyph() {
     NSImage *i=[NSImage imageWithSize:NSMakeSize(20,18) flipped:NO drawingHandler:^BOOL(NSRect rect){
         [NSColor.blackColor setStroke];
@@ -125,18 +126,18 @@ static constexpr NSInteger rowHeight=35;
 - (void)keyDown:(NSEvent *)event {
     NSString *s=event.charactersIgnoringModifiers;
     if(s.length==1){
-        NSInteger tag=self.tag;
-        if(tag<0) tag+=100;
+        NSInteger col=self.tag<0?2:self.tag>=10000?1:0;
+        NSInteger index=col==2?-self.tag-100:col==1?self.tag-10000:self.tag;
         switch([s characterAtIndex:0]){
-            case NSUpArrowFunctionKey: tag+=tag>0?-1:1; break;
-            case NSDownArrowFunctionKey: tag+=tag>0?1:-1; break;
-            case NSLeftArrowFunctionKey: tag=labs(tag); break;
-            case NSRightArrowFunctionKey: tag=-labs(tag); break;
+            case NSUpArrowFunctionKey: --index; break;
+            case NSDownArrowFunctionKey: ++index; break;
+            case NSLeftArrowFunctionKey: col=MAX(0,col-1); break;
+            case NSRightArrowFunctionKey: col=MIN(2,col+1); break;
             case ' ': [self performClick:nil]; return;
             default: [super keyDown:event]; return;
         }
-        if(tag<0) tag-=100;
-        NSView *next=[self.superview viewWithTag:tag];
+        if(index<1) return;
+        NSView *next=[self.superview viewWithTag:col==2?-index-100:col==1?index+10000:index];
         if([next isKindOfClass:WorkButton.class]) [self.window makeFirstResponder:next];
         return;
     }
@@ -147,6 +148,8 @@ static constexpr NSInteger rowHeight=35;
 @interface Linker : NSObject <NSApplicationDelegate, NSMenuDelegate> {
 @public
     Engine engine;
+    NSMutableDictionary<NSString *,FullScreenSession *> *sessions;
+    NSMutableDictionary<NSString *,NSDate *> *armed;
     NSDictionary *target;
     NSMutableArray<NSDictionary *> *works;
     BOOL paused, observing, busy;
@@ -179,6 +182,7 @@ static constexpr NSInteger rowHeight=35;
     NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"];
     works=[d[@"works"] mutableCopy] ?: [NSMutableArray new];
     target=d[@"target"]; paused=[d[@"paused"] boolValue]; delay=[d[@"delay"] integerValue] ?: 3;
+    sessions=[NSMutableDictionary new]; armed=[NSMutableDictionary new];
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     item.button.image=glyph();
     NSMenu *m=[NSMenu new]; m.delegate=self; item.menu=m;
@@ -202,6 +206,8 @@ static constexpr NSInteger rowHeight=35;
 - (void)shutdown {
     if(!observing) return;
     observing=NO; generation++;
+    for(FullScreenSession *task in sessions.allValues) task.cancelled=YES;
+    [sessions removeAllObjects]; [armed removeAllObjects];
     [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
     [timer invalidate]; [space() removeObserver:self forKeyPath:@"runningApplications"];
     [space().notificationCenter removeObserver:self];
@@ -220,6 +226,7 @@ static constexpr NSInteger rowHeight=35;
     if(!observing) return;
     [timer invalidate]; timer=nil;
     NSArray *apps=space().runningApplications;
+    [self syncScreens:apps];
     NSMutableArray *names=[NSMutableArray new];
     for(NSUInteger i=0;i<works.count;i++){
         NSDictionary *d=works[i];
@@ -359,19 +366,25 @@ static constexpr NSInteger rowHeight=35;
     for(NSUInteger i=0;i<works.count;i++){
         int y=(int)i*rowHeight+1;
         NSDictionary *d=works[i];
-        WorkButton *b=[[WorkButton alloc] initWithFrame:NSMakeRect(10,y+4,318,25)];
+        WorkButton *b=[[WorkButton alloc] initWithFrame:NSMakeRect(8,y+4,206,25)];
         [b setButtonType:NSButtonTypeSwitch];
         b.title=nameOf(d); b.target=self; b.action=@selector(enable:);
         b.lineBreakMode=NSLineBreakByTruncatingMiddle;
         b.tag=i+1; b.toolTip=d[@"path"];
         b.state=[d[@"on"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
         [rows addSubview:b];
-        [self label:rows x:338 y:y+5 width:92].tag=1000+i;
+        [self label:rows x:216 y:y+5 width:94].tag=1000+i;
+        WorkButton *full=[[WorkButton alloc] initWithFrame:NSMakeRect(312,y+4,120,25)];
+        [full setButtonType:NSButtonTypeSwitch];
+        full.title=@"启动后全屏"; full.target=self; full.action=@selector(fullScreenOption:);
+        full.tag=10001+i; full.state=[d[@"full"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
+        full.toolTip=@"仅下次启动时尝试整个屏幕。结果见匹配诊断。";
+        [rows addSubview:full];
         WorkButton *remove=[[WorkButton alloc] initWithFrame:NSMakeRect(438,y,85,32)];
         remove.title=@"移除"; remove.target=self; remove.action=@selector(remove:);
         remove.bezelStyle=NSBezelStyleRounded; remove.tag=-(NSInteger)i-101;
         [rows addSubview:remove];
-        previous.nextKeyView=b; b.nextKeyView=remove; previous=remove;
+        previous.nextKeyView=b; b.nextKeyView=full; full.nextKeyView=remove; previous=remove;
     }
     previous.nextKeyView=step;
     [rows scrollPoint:NSZeroPoint];
@@ -390,6 +403,51 @@ static constexpr NSInteger rowHeight=35;
     [self show:nil]; return YES;
 }
 - (void)changed { [self rebuild]; [self save]; [self sync:NO]; }
+- (BOOL)confirmScreen:(NSDictionary *)entry {
+    if(!targetOption() || ![entry[@"id"] length]){
+        [self alert:@"无法核实分应用授权支持。需要 macOS 27.3 或更高版本及有效应用标识。请勿授予全局控制权限。"];
+        return NO;
+    }
+    NSAlert *a=[NSAlert new];
+    a.messageText=[NSString stringWithFormat:@"下次启动 %@ 时进入整个屏幕？",nameOf(entry)];
+    a.informativeText=[NSString stringWithFormat:@"仅在系统设置的隐私与安全性中，给 App Launch Linker 选择此应用（%@）。如果没有单项选择，请取消。不要允许绕过系统保护。工具只检查此应用主窗口的全屏状态与范围，最多请求一次。",entry[@"id"]];
+    [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"启用"];
+    return [a runModal]==NSAlertSecondButtonReturn;
+}
+- (void)fullScreenOption:(NSButton *)x {
+    NSInteger i=x.tag-10001;
+    NSMutableDictionary *d=[works[i] mutableCopy];
+    BOOL on=x.state==NSControlStateValueOn;
+    if(on && ![self confirmScreen:d]) { x.state=NSControlStateValueOff; return; }
+    d[@"full"]=@(on); works[i]=d;
+    [self save]; [self sync:NO];
+}
+- (void)syncScreens:(NSArray<NSRunningApplication *> *)apps {
+    NSMutableSet *enabled=[NSMutableSet new];
+    for(NSDictionary *d in works){
+        if(paused || ![d[@"on"] boolValue] || ![d[@"full"] boolValue] || ![d[@"id"] length]) continue;
+        NSString *path=d[@"path"];
+        [enabled addObject:path];
+        if(!armed[path]) armed[path]=[NSDate date];
+        FullScreenSession *old=sessions[path];
+        if(old && old->process.terminated) old.cancelled=YES;
+        for(NSRunningApplication *app in apps){
+            if(!matches(app,d) || (old && [old->process isEqual:app])) continue;
+            // Only process births after arming qualify. No startup replay,
+            // no trigger from activation or from re-enabling an existing PID.
+            if(!app.launchDate || [app.launchDate compare:armed[path]]!=NSOrderedDescending ||
+               -app.launchDate.timeIntervalSinceNow>13) continue;
+            if(old && !old->process.terminated) continue;
+            FullScreenSession *task=[FullScreenSession new];
+            task->entry=d; task->process=app; sessions[path]=task;
+            [task start]; break;
+        }
+    }
+    for(NSString *path in armed.allKeys) if(![enabled containsObject:path]){
+        sessions[path].cancelled=YES;
+        [sessions removeObjectForKey:path]; [armed removeObjectForKey:path];
+    }
+}
 - (void)changeDelay:(NSStepper *)x { delay=x.integerValue; engine.due=0; [self save]; [self sync:NO]; }
 - (void)enable:(NSButton *)x {
     NSMutableDictionary *d=[works[x.tag-1] mutableCopy];
@@ -434,6 +492,11 @@ static constexpr NSInteger rowHeight=35;
         BOOL found=NO;
         NSString *why=workState(d,apps,out,&found);
         [out appendFormat:@"\n%@ · %@",found?@"匹配":@"未匹配",why];
+        if([d[@"full"] boolValue]){
+            NSString *state=paused?@"已暂停":![d[@"on"] boolValue]?@"已禁用":
+                (sessions[d[@"path"]].status ?: @"等待下次启动，须标识及路径均匹配");
+            [out appendFormat:@"\n启动后全屏 · %@",state];
+        }
     }
     return out;
 }

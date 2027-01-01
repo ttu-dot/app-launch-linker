@@ -24,6 +24,7 @@ static NSURL *fixture(int i){
 @interface LayoutHarness : Linker
 @end
 @implementation LayoutHarness
+- (BOOL)confirmScreen:(NSDictionary *)entry { return YES; }
 - (NSArray<NSURL *> *)selectedURLs:(BOOL)isTarget {
     assert(!isTarget); return @[fixture((int)works.count+1)];
 }
@@ -34,7 +35,9 @@ static void row(Linker *l,int n){
     NSLog(@"Layout count=%lu row=%d frame=%@ viewport=%@ checkbox=%d remove=%d",
         (unsigned long)l->works.count,n,NSStringFromRect(b.frame),NSStringFromRect(l->rows.visibleRect),reachable(b),reachable(r));
     assert(reachable(b) && reachable(r) && reachable(l->addButton));
-    assert(!NSIntersectsRect(b.frame,r.frame));
+    NSView *full=[l->rows viewWithTag:10000+n], *status=[l->rows viewWithTag:999+n];
+    assert(reachable(full) && !NSIntersectsRect(b.frame,status.frame));
+    assert(!NSIntersectsRect(status.frame,full.frame) && !NSIntersectsRect(full.frame,r.frame));
 }
 static void key(Linker *l,unichar code,unsigned short keyCode){
     NSString *s=[NSString stringWithCharacters:&code length:1];
@@ -62,9 +65,13 @@ int main(int argc,char **argv){
                     for(int j=1;j<=4;j++) row(l,j);
                 }
             }
+            assert(!l->works[2][@"full"]);
+            [(NSButton *)[l->rows viewWithTag:10003] scrollRectToVisible:[[l->rows viewWithTag:10003] bounds]];
+            [(NSButton *)[l->rows viewWithTag:10003] performClick:nil];
+            assert([l->works[2][@"full"] boolValue] && !l->works[1][@"full"]);
             [prefs synchronize];
         } else {
-            assert(l->works.count==10);
+            assert(l->works.count==10 && [l->works[2][@"full"] boolValue]);
             for(int i=1;i<=10;i++) assert([l->works[i-1][@"path"] isEqual:canonical(fixture(i)).path]);
             [l->window setContentSize:l->window.contentMinSize];
             row(l,3);
@@ -82,6 +89,9 @@ int main(int argc,char **argv){
             row(l,3);
             key(l,' ',49); render(l); assert(![l->works[2][@"on"] boolValue]);
             key(l,' ',49); render(l); assert([l->works[2][@"on"] boolValue]);
+            key(l,NSRightArrowFunctionKey,124);
+            assert(l->window.firstResponder==[l->rows viewWithTag:10003]);
+            key(l,' ',49); render(l); assert(![l->works[2][@"full"] boolValue]);
             key(l,NSRightArrowFunctionKey,124);
             assert(l->window.firstResponder==[l->rows viewWithTag:-103]);
             key(l,' ',49); render(l);

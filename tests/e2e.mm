@@ -54,7 +54,7 @@ int main(){
         assert([l insert:url(@"WorkA") asTarget:NO]);
         assert(![l insert:url(@"WorkA") asTarget:NO]);
         assert([l insert:url(@"WorkB 2027") asTarget:NO]);
-        assert(l->rows.subviews.count==6);
+        assert(l->rows.subviews.count==8);
         [(NSButton *)[l->rows viewWithTag:1] performClick:nil];
         assert(![l->works[0][@"on"] boolValue]);
         [(NSButton *)[l->rows viewWithTag:1] performClick:nil];
@@ -116,7 +116,7 @@ int main(){
         [l retry:nil];
         checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching; });
         [(NSButton *)[l->rows viewWithTag:-102] performClick:nil];
-        assert(l->rows.subviews.count==3);
+        assert(l->rows.subviews.count==4);
         checkUntil(__LINE__,^BOOL{ return !findApp(@"Target"); });
         assert(findApp(@"WorkB 2027")); quit(@"WorkB 2027");
         [l shutdown]; assert(!l->observing && !l->timer.valid);

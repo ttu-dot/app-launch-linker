@@ -5,7 +5,7 @@ mkdir -p build
 c++ -std=c++17 tests/core.cpp -o build/core
 build/core
 compile() {
-  clang++ -std=c++17 -fobjc-arc -framework AppKit -framework Foundation -framework ServiceManagement -framework UniformTypeIdentifiers "$@"
+  clang++ -std=c++17 -fobjc-arc -framework ApplicationServices -framework AppKit -framework Foundation -framework ServiceManagement -framework UniformTypeIdentifiers "$@"
 }
 bundle() {
   local dir="build/$1.app/Contents"
@@ -17,8 +17,8 @@ bundle() {
 <key>CFBundleName</key><string>$1</string>
 <key>CFBundleExecutable</key><string>Launcher</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.1</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.0.2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Link.icns</string>
