@@ -35,7 +35,7 @@ static NSImage *glyph() {
         }
         return YES;
     }];
-    i.template=YES;
+    [i setTemplate:YES];
     return i;
 }
 @interface Linker : NSObject <NSApplicationDelegate, NSMenuDelegate> {
@@ -269,7 +269,7 @@ static NSImage *glyph() {
 - (void)pick:(id)x { [self choose:YES]; }
 - (void)add:(id)x { [self choose:NO]; }
 - (void)system:(id)x { [SMAppService openSystemSettingsLoginItems]; }
-- (void)setLoginEnabled:(BOOL)on completion:(void (^)(void))done {
+- (void)applyLoginEnabled:(BOOL)on completion:(void (^)(void))done {
     if(busy) return;
     busy=YES; login.enabled=NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
@@ -287,13 +287,13 @@ static NSImage *glyph() {
 }
 - (void)changeLogin:(id)x {
     SMAppServiceStatus s=SMAppService.mainAppService.status;
-    [self setLoginEnabled:s!=SMAppServiceStatusEnabled && s!=SMAppServiceStatusRequiresApproval completion:nil];
+    [self applyLoginEnabled:s!=SMAppServiceStatusEnabled && s!=SMAppServiceStatusRequiresApproval completion:nil];
 }
 - (void)reset:(id)x {
     NSAlert *a=[NSAlert new]; a.messageText=@"清空应用、关闭登录启动、恢复 3 秒延迟并取消暂停？";
     [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"恢复默认"];
     if([a runModal]!=NSAlertSecondButtonReturn) return;
-    [self setLoginEnabled:NO completion:^{
+    [self applyLoginEnabled:NO completion:^{
         self->generation++; self->target=nil; [self->works removeAllObjects];
         self->engine=Engine{}; self->paused=NO; self->delay=3; [self changed];
     }];
@@ -305,7 +305,7 @@ static NSImage *glyph() {
     [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"准备卸载"];
     if([a runModal]!=NSAlertSecondButtonReturn) return;
     paused=YES; [self sync:NO];
-    [self setLoginEnabled:NO completion:^{
+    [self applyLoginEnabled:NO completion:^{
         if(a.suppressionButton.state==NSControlStateValueOn)
             [NSUserDefaults.standardUserDefaults removeObjectForKey:@"config"];
         [self exitTool:nil];
