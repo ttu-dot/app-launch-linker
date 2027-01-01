@@ -35,6 +35,7 @@ static void testPlan(){
 @property(strong) NSURL *bundleURL;
 @property(strong) NSDate *launchDate;
 @property BOOL terminated,active;
+@property pid_t processIdentifier;
 @end
 @implementation SyntheticLaunch
 - (BOOL)isTerminated { return _terminated; }
@@ -65,15 +66,12 @@ static void testAsync(){
         task->process=(NSRunningApplication *)(id)front;
         [task start];
     }
-    Linker *l=[Linker new]; l->sessions=[@{@"test":away} mutableCopy];
-    [l deactivated:[NSNotification notificationWithName:NSWorkspaceDidDeactivateApplicationNotification
-        object:nil userInfo:@{NSWorkspaceApplicationKey:front}]];
-    assert(away.cancelled);
-    for(int n=0;n<80 && ![late.status containsString:@"已确认"];n++) pump(.05);
+    front.active=NO; // A foreground change must not redirect or cancel an exact PID.
+    for(int n=0;n<80 && (![late.status containsString:@"已确认"] || ![away.status containsString:@"已确认"]);n++) pump(.05);
     assert(late->writes==1 && late->reads==3);
     assert(denied->writes==0 && denied->reads==1);
     assert(already->writes==0 && already->reads==1);
-    assert(away->writes==0 && away->reads==0);
+    assert(away->writes==1 && away->reads==3);
     [late tick]; pump(.1); assert(late->writes==1);
     NSLog(@"Screen asynchronous delay, already full, denial and switch mocks passed");
 }
@@ -89,6 +87,13 @@ static void testLifecycle(){
     NSArray *apps=@[a];
     [l syncScreens:apps]; assert(!l->sessions.count && !l->armed.count);
     d[@"full"]=@YES;
+    assert(screenMode(d)==1);
+    a.processIdentifier=801;
+    SyntheticLaunch *reused=[SyntheticLaunch new];
+    reused.bundleURL=a.bundleURL; reused.bundleIdentifier=a.bundleIdentifier;
+    reused.processIdentifier=801; reused.launchDate=[NSDate date];
+    assert(!sameBirth((NSRunningApplication *)(id)a,(NSRunningApplication *)(id)reused,d));
+    assert(sameBirth((NSRunningApplication *)(id)a,(NSRunningApplication *)(id)a,d));
     [l syncScreens:apps]; assert(!l->sessions.count);
     a.launchDate=[NSDate dateWithTimeIntervalSinceNow:0.01];
     [l syncScreens:apps];

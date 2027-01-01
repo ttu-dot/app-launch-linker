@@ -111,7 +111,12 @@ int main(int argc,char **argv){
             }
             assert(!l->works[2][@"full"]);
             [(NSButton *)[l->rows viewWithTag:10003] scrollRectToVisible:[[l->rows viewWithTag:10003] bounds]];
-            [(NSButton *)[l->rows viewWithTag:10003] performClick:nil];
+            ModePicker *picker=(ModePicker *)[l->rows viewWithTag:10003];
+            assert(picker.indexOfSelectedItem==0);
+            [picker selectItemAtIndex:1]; [picker sendAction:picker.action to:picker.target];
+            assert(screenMode(l->works[2])==1);
+            [picker selectItemAtIndex:2]; [picker sendAction:picker.action to:picker.target];
+            assert(screenMode(l->works[2])==2);
             assert([l->works[2][@"full"] boolValue] && !l->works[1][@"full"]);
             [prefs synchronize];
         } else {
@@ -136,7 +141,10 @@ int main(int argc,char **argv){
             key(l,' ',49); render(l); assert([l->works[2][@"on"] boolValue]);
             key(l,NSRightArrowFunctionKey,124);
             assert(l->window.firstResponder==[l->rows viewWithTag:10003]);
-            key(l,' ',49); render(l); assert(![l->works[2][@"full"] boolValue]);
+            ModePicker *picker=(ModePicker *)l->window.firstResponder;
+            assert(picker.indexOfSelectedItem==2);
+            [picker selectItemAtIndex:0]; [picker sendAction:picker.action to:picker.target];
+            render(l); assert(![l->works[2][@"full"] boolValue]);
             key(l,NSRightArrowFunctionKey,124);
             assert(l->window.firstResponder==[l->rows viewWithTag:-103]);
             key(l,' ',49); render(l);

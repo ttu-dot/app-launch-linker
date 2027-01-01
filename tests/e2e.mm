@@ -89,6 +89,26 @@ int main(){
             launch(name);
             checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:name]; });
             assert([[l diagnosticText] containsString:@"PID "]);
+            NSRunningApplication *work=findApp(name);
+            pid_t pid=work.processIdentifier;
+            assert(pid>0 && pid!=findApp(@"Target").processIdentifier);
+            __block unsigned calls=0;
+            BOOL (^current)(void)=^BOOL{ return !work.terminated && [findApp(name) isEqual:work]; };
+            void (^mockPost)(pid_t,CGEventRef)=^(pid_t targetPID,CGEventRef event){
+                assert(targetPID==pid);
+                assert(CGEventGetIntegerValueField(event,kCGKeyboardEventKeycode)==kVK_F11);
+                assert(CGEventGetType(event)==(calls==0?kCGEventKeyDown:kCGEventKeyUp));
+                ++calls;
+            };
+            assert(!sendPair(pid,NO,NO,current,mockPost));
+            assert(!sendPair(pid,YES,YES,current,mockPost));
+            assert(!sendPair(pid,YES,NO,^BOOL{return NO;},mockPost));
+            assert(!calls);
+            ScreenPlan once;
+            for(int i=0;i<3;i++) if(once.advance(ScreenStep::ready,false,false))
+                assert(sendPair(pid,YES,NO,current,mockPost));
+            assert(calls==2);
+            NSLog(@"F11 pair mock passed for actual PID %d; front PID %d",pid,space().frontmostApplication.processIdentifier);
             quit(name);
             checkUntil(__LINE__,^BOOL{ return !findApp(@"Target") && l->engine.pending==Engine::none; });
             NSLog(@"Independent launch passed %@",name);
