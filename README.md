@@ -2,11 +2,11 @@
 
 一个独立、非官方的 macOS 菜单栏工具。选择一个联动目标和多个工作应用。只要有一个已启用的工作应用在运行，就保持目标运行。最后一个退出后等待 3 秒，再核对并请求正常退出。关闭窗口、隐藏和切换前台不会触发退出。
 
-## v1.0.3 候选版 · 版本号与离线帮助
+## [v1.0.3 正式版](https://github.com/ttu-dot/app-launch-linker/releases/tag/v1.0.3) · 版本号与离线帮助
 
 [ARM macOS 27.0.1 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011613) · [Intel macOS 26.7.3 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011590)
 
-候选包 App-Launch-Linker.zip 的 SHA256 为 `ef0301945602b19fa73736cd4a1a189d0d41d5a4a563bfb2e71d3b2c9ba14dd6`。
+正式包 App-Launch-Linker.zip 的 SHA256 为 `ef0301945602b19fa73736cd4a1a189d0d41d5a4a563bfb2e71d3b2c9ba14dd6`。
 
 - 点菜单栏的双环图标，首行显示当前应用名称和版本。设置窗口标题也显示相同版本，均从安装包读取。
 - 点菜单或设置窗口底部的「帮助 / Help」打开中文指南。可滚动阅读，用「关闭」或窗口关闭按钮返回。帮助随应用安装，无需联网或额外权限。
@@ -42,9 +42,9 @@ ZIP SHA256 为 `12df191dc08098a7bac735f9d6c7d8054f1440f7e022dbeafef27531b08a4713
 
 [ARM macOS 27.0.1](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506793) 和 [Intel macOS 26.7.3](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506829) 已通过三款自制工作应用分别独立启动与退出、并发、标识缺失与冲突、符号链接、设置窗口实际可见范围与点击命中、跨进程读取 10 项、键盘滚动与第三项启禁及删除。测试注入文件选择结果，未自动操作系统文件选择器。旧配置沿用原有存储格式。
 
-## 安装和使用（当前正式版 v1.0.2）
+## 安装和使用（当前正式版 v1.0.3）
 
-1. 下载 [App-Launch-Linker.zip](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.2/App-Launch-Linker.zip) 和 [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.2/SHA256SUMS)，在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
+1. 下载 [App-Launch-Linker.zip](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.3/App-Launch-Linker.zip) 和 [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.3/SHA256SUMS)，在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
 2. 软件仅做 ad-hoc 签名，未经 Apple 公证。若系统阻止打开，确认信任来源后可在“系统设置 → 隐私与安全性”查找“仍要打开”。若提示恶意软件或损坏，请停止。无需关闭系统安全保护。
 3. 先暂停联动，在设置中选择目标，再多选工作应用，勾选需要启用的项目，最后恢复联动。菜单栏的双环图标可打开设置。按实际主应用包路径和 Bundle ID 匹配，升级或移动后请重新选择。目标更换后旧目标不再受控。
 4. 延迟可设为 1 至 5 秒。没有启用的工作应用运行时，手动启动的目标也会收到退出请求，包括删除最后一项时。请勿选择不希望自动退出的应用。要单独使用目标，先暂停。暂停会保留到下次启动，也会取消未发出的退出请求。已发出的系统请求无法撤回。
