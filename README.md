@@ -2,7 +2,9 @@
 
 一个独立、非官方的 macOS 菜单栏工具。选择一个联动目标和多个工作应用。只要有一个已启用的工作应用在运行，就保持目标运行。最后一个退出后等待 3 秒，再核对并请求正常退出。关闭窗口、隐藏和切换前台不会触发退出。
 
-## v1.0.1 候选版
+## [v1.0.1 正式版](https://github.com/ttu-dot/app-launch-linker/releases/tag/v1.0.1)
+
+ZIP SHA256 为 `12df191dc08098a7bac735f9d6c7d8054f1440f7e022dbeafef27531b08a4713`。
 
 - 列表按从上到下排列，显示已保存总数。添加或重复选择工作应用时定位到对应行。窗口可纵向调整，长列表可滚动。选择列表项后用上下键换行、左右键选择启用或移除、空格执行。
 - 继续使用原来的配置和应用标识。升级前退出旧版，替换应用即可，不要恢复默认或清除配置。勾选表示启用，顶部“工作中”只显示当前正在运行且启用的应用。
@@ -13,9 +15,9 @@
 
 [ARM macOS 27.0.1](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506793) 和 [Intel macOS 26.7.3](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506829) 已通过三款自制工作应用分别独立启动与退出、并发、标识缺失与冲突、符号链接、设置窗口实际可见范围与点击命中、跨进程读取 10 项、键盘滚动与第三项启禁及删除。测试注入文件选择结果，未自动操作系统文件选择器。旧配置沿用原有存储格式。
 
-## 安装和使用（当前正式版 v1.0.0）
+## 安装和使用（当前正式版 v1.0.1）
 
-1. 下载 [App-Launch-Linker.zip](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.0/App-Launch-Linker.zip) 和 [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.0/SHA256SUMS)，在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
+1. 下载 [App-Launch-Linker.zip](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.1/App-Launch-Linker.zip) 和 [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.1/SHA256SUMS)，在下载目录运行 `shasum -a 256 -c SHA256SUMS`。核对来源及校验值后解压，拖到“应用程序”并打开。支持目标为 macOS 14+、Apple Silicon 和 Intel。
 2. 软件仅做 ad-hoc 签名，未经 Apple 公证。若系统阻止打开，确认信任来源后可在“系统设置 → 隐私与安全性”查找“仍要打开”。若提示恶意软件或损坏，请停止。无需关闭系统安全保护。
 3. 先暂停联动，在设置中选择目标，再多选工作应用，勾选需要启用的项目，最后恢复联动。菜单栏的双环图标可打开设置。按实际主应用包路径和 Bundle ID 匹配，升级或移动后请重新选择。目标更换后旧目标不再受控。
 4. 延迟可设为 1 至 5 秒。没有启用的工作应用运行时，手动启动的目标也会收到退出请求，包括删除最后一项时。请勿选择不希望自动退出的应用。要单独使用目标，先暂停。暂停会保留到下次启动，也会取消未发出的退出请求。已发出的系统请求无法撤回。
