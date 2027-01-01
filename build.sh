@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+export MACOSX_DEPLOYMENT_TARGET=14.0
+mkdir -p build
+c++ -std=c++17 tests/core.cpp -o build/core
+build/core
+compile() {
+  clang++ -std=c++17 -fobjc-arc -framework AppKit -framework Foundation -framework ServiceManagement -framework UniformTypeIdentifiers "$@"
+}
+bundle() {
+  local dir="build/$1.app/Contents"
+  mkdir -p "$dir/MacOS" "$dir/Resources"
+  cat > "$dir/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.ttu-dot.$2</string>
+<key>CFBundleName</key><string>$1</string>
+<key>CFBundleExecutable</key><string>Launcher</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleIconFile</key><string>Link.icns</string>
+</dict></plist>
+PLIST
+  shift 2
+  compile "$@" -o "$dir/MacOS/Launcher"
+  if test -f build/Link.icns; then cp build/Link.icns "$dir/Resources/"; fi
+  cp LICENSE "$dir/Resources/"
+  codesign -s - --force "${dir%/Contents}"
+  codesign --verify --strict "${dir%/Contents}"
+}
+if test -f Icon.mm; then
+  compile Icon.mm -o build/icon
+  mkdir -p build/Link.iconset
+  build/icon
+  iconutil -c icns build/Link.iconset
+fi
+bundle "App Launch Linker" AppLaunchLinker -arch arm64 -arch x86_64 -O2 Linker.mm
+lipo -verify_arch arm64 x86_64 "build/App Launch Linker.app/Contents/MacOS/Launcher"
+if test -f tests/e2e.mm; then
+  for f in WorkA WorkB Target; do bundle "$f" "$f" tests/fixture.mm; done
+  bundle Harness Harness tests/e2e.mm
+  build/Harness.app/Contents/MacOS/Launcher
+fi
+cd build
+ditto -c -k --keepParent "App Launch Linker.app" App-Launch-Linker.zip
+shasum -a 256 App-Launch-Linker.zip > SHA256SUMS
