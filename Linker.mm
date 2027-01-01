@@ -67,7 +67,8 @@ static NSString *workState(NSDictionary *d, NSArray<NSRunningApplication *> *app
     NSString *chosenPath=normalized(chosen), *exePath=normalized(mainExecutable(chosen));
     for(NSRunningApplication *a in apps){
         if(a.terminated) continue;
-        if([a.bundleIdentifier isEqual:key] ||
+        if(a.bundleIdentifier.length && key.length && ![a.bundleIdentifier isEqual:key] && !report) continue;
+        if((key.length && [a.bundleIdentifier isEqual:key]) ||
            [normalized(a.bundleURL) isEqual:chosenPath] ||
            (!a.bundleURL && [normalized(a.executableURL) isEqual:exePath])){
             if(![candidates containsObject:a]) [candidates addObject:a];
@@ -192,7 +193,8 @@ static NSImage *glyph() {
     [self buildWindow];
     observing=YES;
     [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
-    [space().notificationCenter addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
+    for(NSNotificationName event in @[NSWorkspaceDidWakeNotification,NSWorkspaceDidLaunchApplicationNotification,NSWorkspaceDidTerminateApplicationNotification])
+        [space().notificationCenter addObserver:self selector:@selector(wake:) name:event object:nil];
     [self sync:NO];
     if(!d) [self show:nil];
 }
@@ -208,7 +210,7 @@ static NSImage *glyph() {
 - (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)d context:(void *)c {
     dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; });
 }
-- (void)wake:(NSNotification *)n { [self sync:NO]; }
+- (void)wake:(NSNotification *)n { dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; }); }
 - (void)applicationDidBecomeActive:(NSNotification *)n { [self sync:NO]; }
 - (void)menuWillOpen:(NSMenu *)m { [self sync:NO]; }
 - (void)retry:(id)x { [self sync:YES]; }
@@ -225,7 +227,8 @@ static NSImage *glyph() {
         BOOL enabled=[d[@"on"] boolValue];
         if(found && enabled) [names addObject:nameOf(d)];
         NSTextField *label=(NSTextField *)[rows viewWithTag:1000+i];
-        label.stringValue=!enabled?@"已禁用":found?@"运行中":why;
+        label.stringValue=!enabled?@"已禁用":!found?why:
+            [why isEqual:@"标识和路径"]?@"运行中":[why isEqual:@"唯一标识"]?@"运行·标识":@"运行·路径";
         label.toolTip=why;
     }
     NSRunningApplication *app=nil;
