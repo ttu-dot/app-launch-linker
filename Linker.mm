@@ -145,6 +145,10 @@ static constexpr NSInteger rowHeight=35;
 }
 @end
 
+static NSString *productTitle() {
+    NSString *version=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    return [@"App Launch Linker v" stringByAppendingString:version ?: @"—"];
+}
 @interface Linker : NSObject <NSApplicationDelegate, NSMenuDelegate> {
 @public
     Engine engine;
@@ -158,7 +162,10 @@ static constexpr NSInteger rowHeight=35;
     NSTimer *timer;
     NSRunningApplication *launching;
     NSStatusItem *item;
-    NSWindow *window;
+    NSWindow *window,*guide;
+    NSTextView *guideText;
+    NSButton *guideButton,*closeGuideButton;
+    NSMenuItem *versionItem,*guideItem;
     NSView *rows;
     NSTextField *summary,*detail,*seconds,*destination,*approval;
     NSButton *pauseButton,*login,*addButton;
@@ -186,6 +193,8 @@ static constexpr NSInteger rowHeight=35;
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     item.button.image=glyph();
     NSMenu *m=[NSMenu new]; m.delegate=self; item.menu=m;
+    versionItem=[m addItemWithTitle:productTitle() action:@selector(openGuide:) keyEquivalent:@""];
+    [m addItem:NSMenuItem.separatorItem];
     mode=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
     active=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
     actual=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
@@ -193,6 +202,7 @@ static constexpr NSInteger rowHeight=35;
     toggle=[m addItemWithTitle:@"" action:@selector(flip:) keyEquivalent:@""];
     [m addItemWithTitle:@"重新检查并重试" action:@selector(retry:) keyEquivalent:@""];
     [m addItemWithTitle:@"设置…" action:@selector(show:) keyEquivalent:@","];
+    guideItem=[m addItemWithTitle:@"帮助 / Help" action:@selector(openGuide:) keyEquivalent:@"?"];
     [m addItemWithTitle:@"退出 App Launch Linker" action:@selector(exitTool:) keyEquivalent:@"q"];
     for(NSMenuItem *entry in m.itemArray) if(entry.action) entry.target=self;
     [self buildWindow];
@@ -332,11 +342,59 @@ static constexpr NSInteger rowHeight=35;
     NSButton *b=[NSButton buttonWithTitle:title target:self action:a];
     b.frame=NSMakeRect(x,y,w,32); [v addSubview:b]; return b;
 }
+- (void)openGuide:(id)sender {
+    if(!guide){
+        guide=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,500,408)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
+            backing:NSBackingStoreBuffered defer:NO];
+        guide.title=[@"帮助 · " stringByAppendingString:productTitle()];
+        guide.releasedWhenClosed=NO;
+        guide.contentMinSize=NSMakeSize(390,280);
+        [guide center];
+        NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,56,468,336)];
+        scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        scroll.hasVerticalScroller=YES; scroll.borderType=NSBezelBorder;
+        [guide.contentView addSubview:scroll];
+        guideText=[[NSTextView alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,scroll.contentSize.height)];
+        guideText.minSize=NSMakeSize(0,0); guideText.maxSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+        guideText.verticallyResizable=YES; guideText.horizontallyResizable=NO;
+        guideText.autoresizingMask=NSViewWidthSizable;
+        guideText.textContainer.containerSize=NSMakeSize(scroll.contentSize.width,CGFLOAT_MAX);
+        guideText.textContainer.widthTracksTextView=YES;
+        guideText.textContainerInset=NSMakeSize(9,12);
+        guideText.editable=NO; guideText.selectable=YES;
+        scroll.documentView=guideText;
+        NSMutableAttributedString *body=[NSMutableAttributedString new];
+        auto section=^(NSString *heading,NSString *text){
+            NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];
+            style.lineSpacing=3; style.paragraphSpacing=6;
+            [body appendAttributedString:[[NSAttributedString alloc] initWithString:[heading stringByAppendingString:@"\n"]
+                attributes:@{NSFontAttributeName:[NSFont boldSystemFontOfSize:15],NSForegroundColorAttributeName:NSColor.labelColor,NSParagraphStyleAttributeName:style}]];
+            [body appendAttributedString:[[NSAttributedString alloc] initWithString:[text stringByAppendingString:@"\n\n"]
+                attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:14],NSForegroundColorAttributeName:NSColor.textColor,NSParagraphStyleAttributeName:style}]];
+        };
+        section(@"先选目标，再添加工作应用",@"在设置中点「暂停联动」，再点「选择目标」，选要跟随启动的应用，例如 TourBox Console。点「添加工作应用」选择一个或多个主程序。勾选表示启用，取消勾选可暂时停用。「移除」只从列表删除。");
+        section(@"什么时候启动和退出？",@"点「恢复联动」。只要任一启用的工作应用在运行，目标就会运行。关闭窗口不等于退出。最后一个退出后，工具默认等 3 秒再复查，可调为 1 至 5 秒。若仍无工作应用，手动打开的目标也会收到退出请求。单独使用目标前请先暂停。");
+        section(@"没有触发怎么办？",@"保持工作应用打开，点「匹配诊断」检查路径、启用状态和运行情况。分享诊断前请遮盖私人路径。手动退出目标后，本轮不会反复启动，可点「手动重试」。");
+        section(@"启动后全屏（默认关闭）",@"只给需要的工作应用勾选。macOS 27.3 起仅授权指定应用，不要授予全局控制权限。没有单项选择就保持关闭。完全退出并重新启动工作应用后才会尝试。没有可用按钮、权限不足或窗口未就绪时静默跳过，不影响联动。");
+        section(@"登录与升级",@"「登录时启动」默认关闭。开启后可在系统登录项中批准。升级时退出工具，再用新版替换旧版即可保留配置，不要恢复默认。");
+        section(@"卸载",@"点「准备卸载」注销登录项，可选清除配置。工具退出后，将它拖到废纸篓。");
+        [guideText.textStorage setAttributedString:body];
+        closeGuideButton=[self button:@"关闭" action:@selector(closeGuide:) view:guide.contentView x:388 y:12 width:100];
+        closeGuideButton.autoresizingMask=NSViewMinXMargin|NSViewMaxYMargin;
+        closeGuideButton.keyEquivalent=@"\033";
+    }
+    [guide makeKeyAndOrderFront:nil];
+    [guideText scrollRangeToVisible:NSMakeRange(0,0)];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)closeGuide:(id)sender { [guide close]; }
+
 - (void)buildWindow {
     window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,506)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
-    window.title=@"App Launch Linker"; window.releasedWhenClosed=NO;
+    window.title=productTitle(); window.releasedWhenClosed=NO;
     window.contentMinSize=NSMakeSize(600,480);
     window.contentMaxSize=NSMakeSize(600,900);
     [window center];
@@ -367,6 +425,7 @@ static constexpr NSInteger rowHeight=35;
     [self label:v x:22 y:69 width:560].stringValue=@"没有启用的工作应用在运行时，也会请求退出手动打开的目标。";
     [self button:@"恢复默认…" action:@selector(reset:) view:v x:18 y:18 width:126];
     [self button:@"匹配诊断…" action:@selector(diagnose:) view:v x:153 y:18 width:126];
+    guideButton=[self button:@"帮助 / Help" action:@selector(openGuide:) view:v x:290 y:18 width:139];
     [self button:@"准备卸载…" action:@selector(uninstall:) view:v x:446 y:18 width:136];
     [self rebuild];
 }

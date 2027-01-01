@@ -6,6 +6,7 @@ shasum -a 256 -c SHA256SUMS
 ditto -x -k App-Launch-Linker.zip .
 app="$PWD/App Launch Linker.app"
 codesign --verify --deep --strict "$app"
+plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"
 archs=$(lipo -archs "$app/Contents/MacOS/Launcher")
 echo "$archs"
 [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]

@@ -1,3 +1,4 @@
+#include <unistd.h>
 #define TESTING
 #import "../Linker.mm"
 #include <cassert>
@@ -45,8 +46,51 @@ static void key(Linker *l,unichar code,unsigned short keyCode){
         modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:l->window.windowNumber
         context:nil characters:s charactersIgnoringModifiers:s isARepeat:NO keyCode:keyCode]];
 }
+static void testGuide(Linker *l){
+    [l->window setContentSize:l->window.contentMinSize]; render(l);
+    NSString *version=NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
+    NSString *expected=[@"App Launch Linker v" stringByAppendingString:version];
+    assert(version.length && [l->window.title isEqual:expected] && l->window.visible);
+    assert(l->window.titleVisibility==NSWindowTitleVisible && reachable(l->guideButton));
+    CGFloat titleWidth=[expected sizeWithAttributes:@{NSFontAttributeName:[NSFont titleBarFontOfSize:0]}].width;
+    assert(l->window.frame.size.width>titleWidth+180);
+    NSMenu *m=l->item.menu;
+    assert(m.itemArray.firstObject==l->versionItem && [l->versionItem.title isEqual:expected]);
+    assert(!l->versionItem.hidden && !l->guideItem.hidden);
+    __block BOOL opened=NO;
+    id token=[NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
+        object:m queue:nil usingBlock:^(NSNotification *n){opened=YES;}];
+    NSTimer *stop=[NSTimer timerWithTimeInterval:.4 repeats:NO block:^(NSTimer *t){[m cancelTracking];}];
+    [NSRunLoop.mainRunLoop addTimer:stop forMode:NSRunLoopCommonModes];
+    [m popUpMenuPositioningItem:l->versionItem atLocation:NSMakePoint(120,375) inView:l->window.contentView];
+    [NSNotificationCenter.defaultCenter removeObserver:token];
+    assert(opened && m.size.width>titleWidth && l->versionItem.enabled);
+    NSDictionary *before=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"];
+    [m performActionForItemAtIndex:[m indexOfItem:l->guideItem]]; render(l);
+    assert(l->guide.visible && [l->guide.title containsString:expected]);
+    [l->guide setContentSize:l->guide.contentMinSize];
+    [l->guide display]; render(l);
+    NSTextView *v=l->guideText;
+    assert(reachable(l->closeGuideButton) && v.selectable && !v.editable);
+    assert(v.visibleRect.size.width>300 && v.visibleRect.size.height>150);
+    for(NSString *s in @[@"选择目标",@"匹配诊断",@"启动后全屏",@"全局控制",@"登录时启动",@"保留配置",@"准备卸载"])
+        assert([v.string containsString:s]);
+    assert([v.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL]);
+    assert(v.frame.size.height>v.visibleRect.size.height);
+    [v scrollRangeToVisible:[v.string rangeOfString:@"废纸篓"]]; render(l);
+    assert(v.visibleRect.origin.y>0 && NSMaxY(v.visibleRect)>v.frame.size.height-100);
+    [l->closeGuideButton performClick:nil]; render(l);
+    assert(!l->guide.visible && l->window.visible);
+    [l->guideButton performClick:nil]; render(l);
+    assert(l->guide.visible && v.visibleRect.origin.y<25);
+    [l->guide performClose:nil]; render(l);
+    assert(!l->guide.visible && [before isEqual:[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"]]);
+    NSLog(@"Guide passed %@ menu, titles, both entrances, small window, scrolling and close",version);
+}
+
 int main(int argc,char **argv){
     @autoreleasepool {
+        alarm(60);
         [NSApplication sharedApplication]; [NSApp finishLaunching];
         NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
         BOOL seed=argc==1;
@@ -71,6 +115,7 @@ int main(int argc,char **argv){
             assert([l->works[2][@"full"] boolValue] && !l->works[1][@"full"]);
             [prefs synchronize];
         } else {
+            testGuide(l);
             assert(l->works.count==10 && [l->works[2][@"full"] boolValue]);
             for(int i=1;i<=10;i++) assert([l->works[i-1][@"path"] isEqual:canonical(fixture(i)).path]);
             [l->window setContentSize:l->window.contentMinSize];
