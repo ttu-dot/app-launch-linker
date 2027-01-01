@@ -85,6 +85,7 @@ int main(){
         matchWork(missing,nil,url(@"WorkA"),nil,NO,&ok); assert(!ok);
         for(NSString *name in @[@"WorkA",@"WorkB 2027",@"图像 Studio"]){
             assert(!findApp(@"Target"));
+            assert(l->sessions.count==0 && l->armed.count==0);
             launch(name);
             checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:name]; });
             assert([[l diagnosticText] containsString:@"PID "]);

@@ -57,6 +57,8 @@ if test -f tests/e2e.mm; then
   bundle Harness Harness tests/e2e.mm
   build/Harness.app/Contents/MacOS/Launcher 2>build/test.log || { cat build/test.log; exit 1; }
   cat build/test.log
+  bundle ScreenFixture ScreenFixture tests/screen.mm
+  build/ScreenFixture.app/Contents/MacOS/Launcher
 fi
 cd build
 ditto -c -k --keepParent "App Launch Linker.app" App-Launch-Linker.zip

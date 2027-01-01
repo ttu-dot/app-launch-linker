@@ -35,8 +35,8 @@ static BOOL wholeWindow(AXUIElementRef win,NSArray *screens) {
     CGRect r=CGRectZero;
     return pos && size && CFGetTypeID((__bridge CFTypeRef)pos)==AXValueGetTypeID() &&
         CFGetTypeID((__bridge CFTypeRef)size)==AXValueGetTypeID() &&
-        AXValueGetValue((__bridge AXValueRef)pos,kAXValueCGPointType,&r.origin) &&
-        AXValueGetValue((__bridge AXValueRef)size,kAXValueCGSizeType,&r.size) && coversDisplay(r,screens);
+        AXValueGetValue((__bridge AXValueRef)pos,(AXValueType)kAXValueCGPointType,&r.origin) &&
+        AXValueGetValue((__bridge AXValueRef)size,(AXValueType)kAXValueCGSizeType,&r.size) && coversDisplay(r,screens);
 }
 
 enum class ScreenStep { wait, ready, full, partial, denied, unavailable, changed, failed };
@@ -77,7 +77,7 @@ struct ScreenPlan {
 }
 - (void)start {
     deadline=NSProcessInfo.processInfo.systemUptime+13+MIN(0.0,process.launchDate.timeIntervalSinceNow);
-    self.status=@"等待主窗口";
+    sawForeground=process.active; self.status=@"等待主窗口";
     [self later];
 }
 - (void)later {
@@ -86,12 +86,12 @@ struct ScreenPlan {
 - (ScreenStep)probe {
     if(self.cancelled || !scopedTrust(entry[@"id"])) return ScreenStep::denied;
     pid_t pid=process.processIdentifier;
-    id owner=CFBridgingRelease(AXUIElementCreateApplication(pid));
+    __attribute__((objc_precise_lifetime)) id owner=CFBridgingRelease(AXUIElementCreateApplication(pid));
     if(!owner) return ScreenStep::unavailable;
     AXUIElementRef app=(__bridge AXUIElementRef)owner;
     AXUIElementSetMessagingTimeout(app,0.35f);
     AXError err;
-    id candidate=readAX(app,kAXMainWindowAttribute,&err);
+    __attribute__((objc_precise_lifetime)) id candidate=readAX(app,kAXMainWindowAttribute,&err);
     if(err==kAXErrorAPIDisabled) return ScreenStep::denied;
     if(!candidate || CFGetTypeID((__bridge CFTypeRef)candidate)!=AXUIElementGetTypeID()) return ScreenStep::wait;
     if(windowRef && !CFEqual((__bridge CFTypeRef)windowRef,(__bridge CFTypeRef)candidate)) return ScreenStep::changed;
