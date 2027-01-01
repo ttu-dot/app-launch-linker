@@ -38,7 +38,7 @@ if test -f Icon.mm; then
   iconutil -c icns build/Link.iconset
 fi
 bundle "App Launch Linker" AppLaunchLinker -arch arm64 -arch x86_64 -O2 Linker.mm
-lipo -verify_arch arm64 x86_64 "build/App Launch Linker.app/Contents/MacOS/Launcher"
+lipo "build/App Launch Linker.app/Contents/MacOS/Launcher" -verify_arch arm64 x86_64
 if test -f tests/e2e.mm; then
   for f in WorkA WorkB Target; do bundle "$f" "$f" tests/fixture.mm; done
   bundle Harness Harness tests/e2e.mm
