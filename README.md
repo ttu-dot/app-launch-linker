@@ -2,6 +2,17 @@
 
 一个独立、非官方的 macOS 菜单栏工具。选择一个联动目标和多个工作应用。只要有一个已启用的工作应用在运行，就保持目标运行。最后一个退出后等待 3 秒，再核对并请求正常退出。关闭窗口、隐藏和切换前台不会触发退出。
 
+## v1.0.3 候选版 · 版本号与离线帮助
+
+[ARM macOS 27.0.1 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011613) · [Intel macOS 26.7.3 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011590)
+
+候选包 App-Launch-Linker.zip 的 SHA256 为 `ef0301945602b19fa73736cd4a1a189d0d41d5a4a563bfb2e71d3b2c9ba14dd6`。
+
+- 点菜单栏的双环图标，首行显示当前应用名称和版本。设置窗口标题也显示相同版本，均从安装包读取。
+- 点菜单或设置窗口底部的「帮助 / Help」打开中文指南。可滚动阅读，用「关闭」或窗口关闭按钮返回。帮助随应用安装，无需联网或额外权限。
+- 指南涵盖首次配置、增减与启用工作应用、退出延迟、暂停和恢复、匹配诊断、可选全屏、登录、升级与卸载。查看帮助不会改动配置。
+- 退出旧版后替换应用即可保留配置。自动全屏仍默认关闭，仅可为指定应用授权。未验证 macOS 27.3.1、真实 RawTherapee 及跨应用全屏控制。
+
 ## [v1.0.2 正式版](https://github.com/ttu-dot/app-launch-linker/releases/tag/v1.0.2) · 启动后全屏
 
 ZIP SHA256 为 `daca342e25877e4b9fff1354cab989e15c598994034a4ee7100c2538ac189d80`。
@@ -63,5 +74,6 @@ ZIP SHA256 为 `c10293470ab25298a4d4cddd5958d0d4096feef277646b8f37f11de208439619
 [macOS 26.7.3 Intel](https://github.com/ttu-dot/app-launch-linker/actions/runs/53105576907) 从公开发布页下载，核对 SHA256、签名、双架构及版本，实际启动并正常退出。完整联动场景在 ARM 环境测试。
 
 [macOS 27.0.1 arm64 正式包构建记录](https://github.com/ttu-dot/app-launch-linker/actions/runs/53104268081) 包括两款自制工作应用同时启动、目标 PID 和前台核对、设置窗口关闭、延迟内重开、暂停恢复、目标手动退出与重试、移除最后一个活动项、停止观察和解压后实际启动退出。早期复测发现启动完成前进程退出可能阻塞手动重试，已增加启动状态观察和回归测试。登录项只检查测试环境状态，未将测试应用注册为登录项。
+
 
 
