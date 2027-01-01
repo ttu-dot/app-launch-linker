@@ -1,8 +1,8 @@
-## v1.0.3 候选版 · 版本号与离线帮助
+## [v1.0.3 正式版](https://github.com/ttu-dot/app-launch-linker/releases/tag/v1.0.3) · 版本号与离线帮助
 
 [ARM macOS 27.0.1 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011613) · [Intel macOS 26.7.3 回归](https://github.com/ttu-dot/app-launch-linker/actions/runs/53113011590)
 
-候选包 App-Launch-Linker.zip 的 SHA256 为 `ef0301945602b19fa73736cd4a1a189d0d41d5a4a563bfb2e71d3b2c9ba14dd6`。
+正式包 App-Launch-Linker.zip 的 SHA256 为 `ef0301945602b19fa73736cd4a1a189d0d41d5a4a563bfb2e71d3b2c9ba14dd6`。
 
 - 点菜单栏的双环图标，首行显示当前应用名称和版本。设置窗口标题也显示相同版本，均从安装包读取。
 - 点菜单或设置窗口底部的「帮助 / Help」打开中文指南。可滚动阅读，用「关闭」或窗口关闭按钮返回。帮助随应用安装，无需联网或额外权限。
