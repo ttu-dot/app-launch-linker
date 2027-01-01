@@ -131,7 +131,17 @@ static NSImage *glyph() {
     }
     NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
         conflict?@"存在同标识的其他实例，已停止控制":nil;
-    if(launching && (launching!=app || app.finishedLaunching)){
+    // Workspace snapshots can retain an earlier launch flag. Re-resolve only
+    // the configured target, preserving the exact PID and bundle URL check.
+    if(app){
+        for(NSRunningApplication *fresh in [NSRunningApplication runningApplicationsWithBundleIdentifier:target[@"id"]]){
+            if(fresh.processIdentifier==app.processIdentifier && matches(fresh,target) && fresh.finishedLaunching){
+                app=fresh;
+                break;
+            }
+        }
+    }
+    if(launching && (launching.processIdentifier!=app.processIdentifier || app.finishedLaunching)){
         [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
     }
     if(!launching && app && !app.finishedLaunching){
