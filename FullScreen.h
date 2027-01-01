@@ -1,5 +1,4 @@
 #pragma once
-#import <Carbon/Carbon.h>
 #import <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
 
@@ -56,10 +55,10 @@ struct ScreenPlan {
 
 static NSInteger screenMode(NSDictionary *d) {
     if(![d[@"full"] boolValue]) return 0;
-    return [d[@"screenKey"] isEqual:@"F11"]?2:1;
+    return d[@"screenKey"] ? 0 : 1;
 }
 static NSString *modeName(NSDictionary *d) {
-    return (@[@"关闭全屏",@"系统全屏",@"F11（实验）"])[screenMode(d)];
+    return screenMode(d) ? @"系统全屏" : @"关闭全屏";
 }
 // Scope only the optional work-window action. Target termination continues
 // to require the original ID + path pair. Some wrapper-launched GUI apps
@@ -83,21 +82,6 @@ static BOOL sameBirth(NSRunningApplication *original,NSRunningApplication *now,N
         ((!original.launchDate && !now.launchDate) || [original.launchDate isEqual:now.launchDate]) &&
         [original isEqual:now] && screenMatch(original,d) && screenMatch(now,d);
 }
-static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(void),
-                     void (^post)(pid_t,CGEventRef)) {
-    if(pid<=0 || !permitted || knownFull || !stillValid()) return NO;
-    CGEventRef down=CGEventCreateKeyboardEvent(nullptr,kVK_F11,true);
-    CGEventRef up=CGEventCreateKeyboardEvent(nullptr,kVK_F11,false);
-    BOOL ready=down && up && stillValid();
-    if(ready){
-        CGEventSetFlags(down,kCGEventFlagMaskSecondaryFn);
-        CGEventSetFlags(up,kCGEventFlagMaskSecondaryFn);
-        post(pid,down); post(pid,up);
-    }
-    if(down) CFRelease(down);
-    if(up) CFRelease(up);
-    return ready;
-}
 @interface FullScreenSession : NSObject {
 @public
     NSRunningApplication *process;
@@ -106,7 +90,6 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
     ScreenPlan plan;
     id windowRef;
     NSArray *screens;
-    BOOL posted;
     NSString *diagnosis;
 }
 @property(atomic) BOOL cancelled;
@@ -161,13 +144,6 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
     err=AXUIElementGetPid(w,&actual);
     if(err!=kAXErrorSuccess || actual!=pid){ [self note:@"窗口 PID 不符" error:err]; return nil; }
     AXUIElementSetMessagingTimeout(w,.35f);
-    if(screenMode(entry)==2){
-        id focused=readAX(app,kAXFocusedWindowAttribute,&err);
-        if(focused && ![focused isEqual:win]){ diagnosis=@"目标进程的焦点窗口不是主窗口"; return nil; }
-        if(!focused && err!=kAXErrorNoValue && err!=kAXErrorAttributeUnsupported){
-            [self note:@"目标 AXFocusedWindow 无法核对" error:err]; return nil;
-        }
-    }
     id kind=readAX(w,kAXSubroleAttribute,&err);
     BOOL missingKind=!kind && (err==kAXErrorAttributeUnsupported || err==kAXErrorNoValue);
     if(missingKind){
@@ -199,17 +175,14 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
     id full=readAX(w,CFSTR("AXFullScreen"),&err);
     BOOL readable=full && CFGetTypeID((__bridge CFTypeRef)full)==CFBooleanGetTypeID();
     if(readable && [full boolValue]) return wholeWindow(w,screens)?ScreenStep::full:ScreenStep::partial;
-    BOOL f11=screenMode(entry)==2;
     if(!readable){
         [self note:@"AXFullScreen 不可读" error:err];
         if(err==kAXErrorAPIDisabled) return ScreenStep::denied;
         if(err!=kAXErrorAttributeUnsupported && err!=kAXErrorNoValue) return ScreenStep::wait;
-        if(!f11) return ScreenStep::unavailable;
+        return ScreenStep::unavailable;
     }
     if(plan.sent) return ScreenStep::wait;
-    if(f11){
-        if(!CGPreflightPostEventAccess()){ diagnosis=@"系统未通过按键投递预检，未发送 F11"; return ScreenStep::denied; }
-    } else {
+    {
         Boolean writable=false;
         err=AXUIElementIsAttributeSettable(w,CFSTR("AXFullScreen"),&writable);
         if(err!=kAXErrorSuccess || !writable){
@@ -248,19 +221,13 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
     id full=readAX(w,CFSTR("AXFullScreen"),&err);
     BOOL known=full && CFGetTypeID((__bridge CFTypeRef)full)==CFBooleanGetTypeID();
     if(known && [full boolValue]){ diagnosis=@"窗口已全屏，未操作"; return NO; }
-    if(!known && (screenMode(entry)!=2 || (err!=kAXErrorAttributeUnsupported && err!=kAXErrorNoValue))){
+    if(!known){
         [self note:@"复查 AXFullScreen 失败" error:err]; return NO;
     }
     BOOL (^validNow)(void)=^BOOL{
         return [self current] && !self.cancelled && NSProcessInfo.processInfo.systemUptime<self->deadline;
     };
     if(!validNow()){ diagnosis=@"已取消、进程变化或超时"; return NO; }
-    if(screenMode(entry)==2){
-        posted=sendPair(process.processIdentifier,CGPreflightPostEventAccess(),NO,validNow,
-                        ^(pid_t pid,CGEventRef event){ CGEventPostToPid(pid,event); });
-        diagnosis=posted?@"已调用 PID 定向 F11，送达未确认":@"投递预检或进程复查未通过，未发送";
-        return posted;
-    }
     err=AXUIElementSetAttributeValue(w,CFSTR("AXFullScreen"),kCFBooleanTrue);
     [self note:err==kAXErrorSuccess?@"已请求系统全屏":@"设置 AXFullScreen 失败" error:err];
     return err==kAXErrorSuccess;
@@ -293,7 +260,6 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
             else if(step==ScreenStep::partial) message=@"检测到全屏，未确认整屏范围";
             else if(step==ScreenStep::changed) message=@"窗口已变化，未继续";
             else if(step==ScreenStep::wait && self->plan.sent && !self->diagnosis) message=@"未确认全屏，不再发送";
-            if(self->posted && ![message containsString:@"PID 定向"]) message=[@"已调用定向 F11，送达未知 · " stringByAppendingString:message];
             self.status=message;
             if(!self->plan.done) [self later];
         });
