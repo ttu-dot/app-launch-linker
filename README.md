@@ -2,7 +2,9 @@
 
 一个独立、非官方的 macOS 菜单栏工具。选择一个联动目标和多个工作应用。只要有一个已启用的工作应用在运行，就保持目标运行。最后一个退出后等待 3 秒，再核对并请求正常退出。关闭窗口、隐藏和切换前台不会触发退出。
 
-## v1.0.4 候选版 · 启动后全屏
+## v1.0.4 · 启动后全屏
+
+[下载通用安装包](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.4/App-Launch-Linker.zip) · [SHA256SUMS](https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.4/SHA256SUMS)
 
 每个工作应用可选「关闭全屏」「系统全屏」「F11（实验）」。原来已勾选的项目继续使用系统全屏，其余保持关闭。退出旧版再替换应用即可保留配置。修改选项后，彻底退出并重新启动对应的工作应用。
 
