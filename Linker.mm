@@ -106,6 +106,7 @@ static NSImage *glyph() {
     [i setTemplate:YES];
     return i;
 }
+static constexpr NSInteger rowHeight=35;
 @interface WorkList : NSView
 @end
 @implementation WorkList
@@ -353,10 +354,10 @@ static NSImage *glyph() {
 }
 - (void)rebuild {
     for(NSView *v in [rows.subviews copy]) [v removeFromSuperview];
-    [rows setFrameSize:NSMakeSize(530,MAX(1,(NSInteger)works.count*38))];
+    [rows setFrameSize:NSMakeSize(530,MAX(1,(NSInteger)works.count*rowHeight))];
     NSView *previous=addButton;
     for(NSUInteger i=0;i<works.count;i++){
-        int y=(int)i*38+3;
+        int y=(int)i*rowHeight+1;
         NSDictionary *d=works[i];
         WorkButton *b=[[WorkButton alloc] initWithFrame:NSMakeRect(10,y+4,318,25)];
         [b setButtonType:NSButtonTypeSwitch];
@@ -380,7 +381,7 @@ static NSImage *glyph() {
     NSInteger i=MIN(index,(NSInteger)works.count-1);
     NSView *b=[rows viewWithTag:i+1];
     [window makeFirstResponder:b];
-    [rows scrollRectToVisible:NSMakeRect(0,i*38,530,38)];
+    [rows scrollRectToVisible:NSMakeRect(0,i*rowHeight,530,rowHeight)];
 }
 - (void)show:(id)x {
     [self sync:NO]; [window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];

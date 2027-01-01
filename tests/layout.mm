@@ -88,7 +88,13 @@ int main(int argc,char **argv){
             assert(l->works.count==9 && [l->works[2][@"path"] isEqual:canonical(fixture(4)).path]);
             assert([prefs dictionaryForKey:@"config"][@"works"] && [[prefs dictionaryForKey:@"config"][@"works"] count]==9);
             [l->window setContentSize:NSMakeSize(600,680)];
-            for(int i=1;i<=9;i++) row(l,i);
+            render(l);
+            NSLog(@"Expanded content %@ available %@",NSStringFromRect(l->window.contentView.bounds),NSStringFromRect(l->rows.visibleRect));
+            assert(l->rows.visibleRect.size.height>=5*rowHeight);
+            for(int i=1;i<=9;i++){
+                if(i*rowHeight>l->rows.visibleRect.size.height) [l reveal:i-1];
+                row(l,i);
+            }
             NSLog(@"Layout passed: persistence, minimum and expanded size, keyboard, scroll, toggle and removal");
         }
         [l shutdown];
