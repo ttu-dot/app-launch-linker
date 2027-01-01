@@ -1,0 +1,32 @@
+name: Publish verified v1.0.1 once
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/once-v101.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'ttu-dot/app-launch-linker' && github.event.repository.private == false && github.event.head_commit.message == 'Publish verified v1.0.1 once' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish only the approved v1.0.1 ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ttu-dot/app-launch-linker
+        run: |
+          set -euo pipefail
+          gh api repos/ttu-dot/app-launch-linker/actions/artifacts/18388842711/zip > artifact.zip
+          echo 'df484eed023c6856af3be7de5784971d0b0713a1b7a0db297d4e697f6b76382f  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip App-Launch-Linker.zip > App-Launch-Linker.zip
+          unzip -p artifact.zip SHA256SUMS > SHA256SUMS
+          echo '12df191dc08098a7bac735f9d6c7d8054f1440f7e022dbeafef27531b08a4713  App-Launch-Linker.zip' | cmp - SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create v1.0.1 --target 8f3f6e77d05657e0c214a6f3d22e3580c4489d55 --title 'App Launch Linker 1.0.1' --notes '改进长列表滚动、重复项定位、键盘操作及工作应用身份匹配。新增本地匹配诊断。退出旧版后直接替换应用，不要清除设置。仅 ad-hoc 签名，未经 Apple 公证。
+
+          [ARM macOS 27.0.1](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506793) 与 [Intel macOS 26.7.3](https://github.com/ttu-dot/app-launch-linker/actions/runs/53107506829) 通过三款自制应用独立触发、并发、跨进程读取十项、窗口可见范围及键盘操作测试。未实测 macOS 27.3.1、ON1、RawTherapee 和 TourBox Console。
+
+          [更新与安装说明](https://github.com/ttu-dot/app-launch-linker/blob/main/RELEASE-1.0.1.md)' App-Launch-Linker.zip SHA256SUMS
