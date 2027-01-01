@@ -118,7 +118,7 @@ static void testWrapper(){
     NSURL *root=[NSBundle.mainBundle.bundleURL URLByDeletingLastPathComponent];
     NSURL *u=[root URLByAppendingPathComponent:@"Work10.app"];
     NSURL *exe=mainExecutable(u);
-    NSDictionary *d=@{@"path":canonical(u).path,@"id":identity(u),@"on":@YES,@"full":@YES,@"screenKey":@"F11"};
+    NSDictionary *d=@{@"path":canonical(u).path,@"id":identity(u),@"on":@YES,@"full":@YES};
     SyntheticLaunch *a=[SyntheticLaunch new];
     a.processIdentifier=611; a.bundleURL=u; a.executableURL=exe;
     NSRunningApplication *app=(NSRunningApplication *)(id)a;
@@ -141,7 +141,7 @@ static void testWrapper(){
     l->paused=NO; [l syncScreens:@[]];
     [l syncScreens:@[app]]; assert(l->sessions.count==1);
     FullScreenSession *task=l->sessions[d[@"path"]];
-    assert(task->process==app && screenMode(task->entry)==2);
+    assert(task->process==app && screenMode(task->entry)==1);
     a.terminated=YES; [l syncScreens:@[]]; assert(task.cancelled);
     NSLog(@"Missing runtime ID, exact package and wrapper, no launch date, exit and helper checks passed");
 }

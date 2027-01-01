@@ -206,6 +206,16 @@ static NSString *productTitle() {
     NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"];
     works=[d[@"works"] mutableCopy] ?: [NSMutableArray new];
     target=d[@"target"]; paused=[d[@"paused"] boolValue]; delay=[d[@"delay"] integerValue] ?: 3;
+    BOOL migrated=NO;
+    for(NSUInteger i=0;i<works.count;i++){
+        if(!works[i][@"screenKey"]) continue;
+        NSMutableDictionary *row=[works[i] mutableCopy];
+        [row removeObjectForKey:@"screenKey"];
+        row[@"full"]=@NO;
+        works[i]=row;
+        migrated=YES;
+    }
+    if(migrated) [self save];
     sessions=[NSMutableDictionary new]; armed=[NSMutableDictionary new];
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     item.button.image=glyph();
@@ -382,8 +392,7 @@ static NSString *productTitle() {
         section(@"先选目标，再添加工作应用",@"在设置中点「暂停联动」，再点「选择目标」，选要跟随启动的应用，例如 TourBox Console。点「添加工作应用」选择一个或多个主程序。勾选表示启用，取消勾选可暂时停用。「移除」只从列表删除。");
         section(@"什么时候启动和退出？",@"点「恢复联动」。只要任一启用的工作应用在运行，目标就会运行。关闭窗口不等于退出。最后一个退出后，工具默认等 3 秒再复查，可调为 1 至 5 秒。若仍无工作应用，手动打开的目标也会收到退出请求。单独使用目标前请先暂停。");
         section(@"没有触发怎么办？",@"保持工作应用打开，点「匹配诊断」检查路径、启用状态和运行情况。分享诊断前请遮盖私人路径。手动退出目标后，本轮不会反复启动，可点「手动重试」。");
-        section(@"启动后全屏（默认关闭）",@"选「系统全屏」或「F11（实验）」，下次启动时尝试一次。只为指定应用授权，不要授予全局控制。无法核实权限就跳过。升级后可在系统设置中重新核对单项授权。");
-        section(@"何时用 F11？",@"仅用于不会记住全屏、且按 F11 确实能全屏的应用。状态不可读时可能切出已有全屏。只向本次启动的进程投递，系统可能拦截。没有回执，请在「匹配诊断」查看。");
+        section(@"启动后全屏（默认关闭）",@"选「系统全屏」，下次启动时尝试一次。只为指定应用授权，不要授予全局控制。无法核实权限就跳过。");
         section(@"登录与升级",@"「登录时启动」默认关闭。开启后可在系统登录项中批准。升级时退出工具，再用新版替换旧版即可保留配置，不要恢复默认。");
         section(@"卸载",@"点「准备卸载」注销登录项，可选清除配置。工具退出后，将它拖到废纸篓。");
         [guideText.textStorage setAttributedString:body];
@@ -452,10 +461,10 @@ static NSString *productTitle() {
         [rows addSubview:b];
         [self label:rows x:216 y:y+5 width:94].tag=1000+i;
         ModePicker *full=[[ModePicker alloc] initWithFrame:NSMakeRect(311,y+2,123,28) pullsDown:NO];
-        [full addItemsWithTitles:@[@"关闭全屏",@"系统全屏",@"F11（实验）"]];
+        [full addItemsWithTitles:@[@"关闭全屏",@"系统全屏"]];
         [full selectItemAtIndex:screenMode(d)];
         full.target=self; full.action=@selector(fullScreenOption:); full.tag=10001+i;
-        full.toolTip=@"下次启动时尝试一次。F11 可能切出已有全屏。结果见匹配诊断。";
+        full.toolTip=@"下次启动时尝试一次。结果见匹配诊断。";
         [rows addSubview:full];
         WorkButton *remove=[[WorkButton alloc] initWithFrame:NSMakeRect(438,y,85,32)];
         remove.title=@"移除"; remove.target=self; remove.action=@selector(remove:);
@@ -500,7 +509,7 @@ static NSString *productTitle() {
     NSString *path=d[@"path"];
     sessions[path].cancelled=YES;
     [sessions removeObjectForKey:path]; [armed removeObjectForKey:path]; [baseline removeObjectForKey:path];
-    d[@"full"]=@(choice!=0); d[@"screenKey"]=choice==2?@"F11":nil;
+    d[@"full"]=@(choice==1);
     works[i]=d;
     [self save]; [self sync:NO];
 }
@@ -508,7 +517,7 @@ static NSString *productTitle() {
     if(!baseline) baseline=[NSMutableDictionary new];
     NSMutableSet *enabled=[NSMutableSet new];
     for(NSDictionary *d in works){
-        if(paused || ![d[@"on"] boolValue] || ![d[@"full"] boolValue] || ![d[@"id"] length]) continue;
+        if(paused || ![d[@"on"] boolValue] || !screenMode(d) || ![d[@"id"] length]) continue;
         NSString *path=d[@"path"];
         [enabled addObject:path];
         if(!armed[path]){
