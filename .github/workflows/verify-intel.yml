@@ -1,0 +1,28 @@
+name: Verify public v1.0.0 on Intel
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/verify-intel.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: macos-26-intel
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          test "$(uname -m)" = x86_64
+          mkdir build public
+          for file in App-Launch-Linker.zip SHA256SUMS; do
+            curl -fsSL --retry 3 "https://github.com/ttu-dot/app-launch-linker/releases/download/v1.0.0/$file" -o "public/$file"
+          done
+          echo 'c10293470ab25298a4d4cddd5958d0d4096feef277646b8f37f11de208439619  App-Launch-Linker.zip' | cmp - public/SHA256SUMS
+          bash verify.sh public
+          plutil -extract CFBundleShortVersionString raw 'public/App Launch Linker.app/Contents/Info.plist'
