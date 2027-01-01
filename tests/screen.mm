@@ -32,7 +32,7 @@ static void testPlan(){
 }
 @interface SyntheticLaunch : NSObject
 @property(copy) NSString *bundleIdentifier;
-@property(strong) NSURL *bundleURL;
+@property(strong) NSURL *bundleURL,*executableURL;
 @property(strong) NSDate *launchDate;
 @property BOOL terminated,active;
 @property pid_t processIdentifier;
@@ -114,11 +114,43 @@ static void testLifecycle(){
     }
     NSLog(@"Screen lifecycle default, startup, cancellation and deduplication passed");
 }
+static void testWrapper(){
+    NSURL *root=[NSBundle.mainBundle.bundleURL URLByDeletingLastPathComponent];
+    NSURL *u=[root URLByAppendingPathComponent:@"Work10.app"];
+    NSURL *exe=mainExecutable(u);
+    NSDictionary *d=@{@"path":canonical(u).path,@"id":identity(u),@"on":@YES,@"full":@YES,@"screenKey":@"F11"};
+    SyntheticLaunch *a=[SyntheticLaunch new];
+    a.processIdentifier=611; a.bundleURL=u; a.executableURL=exe;
+    NSRunningApplication *app=(NSRunningApplication *)(id)a;
+    assert(!matches(app,d) && screenMatch(app,d));
+    a.executableURL=[NSURL fileURLWithPath:[exe.path stringByAppendingString:@"-bin"]];
+    assert(screenMatch(app,d));
+    assert(!matches(app,d)); // normal target termination stays stricter
+    a.bundleIdentifier=@"different.id"; assert(!screenMatch(app,d)); a.bundleIdentifier=nil;
+    NSURL *saved=a.executableURL;
+    a.executableURL=mainExecutable([root URLByAppendingPathComponent:@"Work1.app"]);
+    assert(!screenMatch(app,d));
+    a.executableURL=[exe.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Helper"];
+    assert(!screenMatch(app,d));
+    a.executableURL=saved;
+    Linker *l=[Linker new];
+    l->sessions=[NSMutableDictionary new]; l->armed=[NSMutableDictionary new];
+    l->works=[NSMutableArray arrayWithObject:d];
+    [l syncScreens:@[app]]; assert(!l->sessions.count);
+    l->paused=YES; [l syncScreens:@[]];
+    l->paused=NO; [l syncScreens:@[]];
+    [l syncScreens:@[app]]; assert(l->sessions.count==1);
+    FullScreenSession *task=l->sessions[d[@"path"]];
+    assert(task->process==app && screenMode(task->entry)==2);
+    a.terminated=YES; [l syncScreens:@[]]; assert(task.cancelled);
+    NSLog(@"Missing runtime ID, exact package and wrapper, no launch date, exit and helper checks passed");
+}
+
 int main(){
     @autoreleasepool {
         alarm(40);
         [NSApplication sharedApplication]; [NSApp finishLaunching];
-        testPlan(); testLifecycle(); testAsync();
+        testPlan(); testLifecycle(); testWrapper(); testAsync();
         if(![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){27,3,0}])
             assert(!targetOption());
         // Exercise only this fixture's own NSWindow. No external AX grant.

@@ -61,10 +61,27 @@ static NSInteger screenMode(NSDictionary *d) {
 static NSString *modeName(NSDictionary *d) {
     return (@[@"关闭全屏",@"系统全屏",@"F11（实验）"])[screenMode(d)];
 }
+// Scope only the optional work-window action. Target termination continues
+// to require the original ID + path pair. Some wrapper-launched GUI apps
+// have a bundle URL but report no runtime identifier.
+static BOOL screenMatch(NSRunningApplication *a, NSDictionary *d) {
+    if(!a || a.terminated || ![d[@"id"] length]) return NO;
+    if(a.bundleIdentifier.length) return matches(a,d);
+    NSURL *package=[NSURL fileURLWithPath:d[@"path"]];
+    if(![normalized(a.bundleURL) isEqual:normalized(package)] || !valid(d)) return NO;
+    NSURL *declared=mainExecutable(package), *actual=canonical(a.executableURL);
+    if(!declared || !actual || ![NSFileManager.defaultManager isExecutableFileAtPath:actual.path]) return NO;
+    NSURL *dir=[package URLByAppendingPathComponent:@"Contents/MacOS"];
+    if(![normalized(actual.URLByDeletingLastPathComponent) isEqual:normalized(dir)]) return NO;
+    if([normalized(actual) isEqual:normalized(declared)]) return YES;
+    NSURL *wrapped=[dir URLByAppendingPathComponent:[declared.lastPathComponent stringByAppendingString:@"-bin"]];
+    return [normalized(actual) isEqual:normalized(wrapped)] && [actual.lastPathComponent isEqual:wrapped.lastPathComponent];
+}
 static BOOL sameBirth(NSRunningApplication *original,NSRunningApplication *now,NSDictionary *d){
     return original && now && original.processIdentifier>0 &&
-        original.processIdentifier==now.processIdentifier && [original.launchDate isEqual:now.launchDate] &&
-        [original isEqual:now] && matches(original,d) && matches(now,d);
+        original.processIdentifier==now.processIdentifier &&
+        ((!original.launchDate && !now.launchDate) || [original.launchDate isEqual:now.launchDate]) &&
+        [original isEqual:now] && screenMatch(original,d) && screenMatch(now,d);
 }
 static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(void),
                      void (^post)(pid_t,CGEventRef)) {
@@ -152,11 +169,15 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
         }
     }
     id kind=readAX(w,kAXSubroleAttribute,&err);
-    if(![kind isEqual:@"AXStandardWindow"]){
+    BOOL missingKind=!kind && (err==kAXErrorAttributeUnsupported || err==kAXErrorNoValue);
+    if(missingKind){
+        id role=readAX(w,kAXRoleAttribute,&err);
+        if(![role isEqual:@"AXWindow"]){ [self note:@"无法识别普通窗口" error:err]; return nil; }
+    } else if(![kind isEqual:@"AXStandardWindow"]){
         [self note:[NSString stringWithFormat:@"等待标准主窗口 · %@",kind ?: @"无子角色"] error:err]; return nil;
     }
     id modal=readAX(w,kAXModalAttribute,&err);
-    if([modal isEqual:@YES] || (!modal && err!=kAXErrorAttributeUnsupported)){
+    if((missingKind && ![modal isEqual:@NO]) || [modal isEqual:@YES] || (!modal && err!=kAXErrorAttributeUnsupported)){
         [self note:@"模态窗口或无法检查 AXModal" error:err]; return nil;
     }
     id minimized=readAX(w,kAXMinimizedAttribute,&err);
@@ -166,7 +187,7 @@ static BOOL sendPair(pid_t pid,BOOL permitted,BOOL knownFull,BOOL (^stillValid)(
 - (ScreenStep)probe {
     if(self.cancelled || ![self authorized]) return ScreenStep::denied;
     NSRunningApplication *running=[NSRunningApplication runningApplicationWithProcessIdentifier:process.processIdentifier];
-    if(!running.finishedLaunching){ diagnosis=@"等待应用启动完成"; return ScreenStep::wait; }
+    if(!running || (!running.finishedLaunching && running.bundleIdentifier.length)){ diagnosis=@"等待应用启动完成"; return ScreenStep::wait; }
     id win=[self candidate];
     if(!win) return ScreenStep::wait;
     if(windowRef && ![windowRef isEqual:win]){

@@ -170,6 +170,7 @@ static NSString *productTitle() {
     Engine engine;
     NSMutableDictionary<NSString *,FullScreenSession *> *sessions;
     NSMutableDictionary<NSString *,NSDate *> *armed;
+    NSMutableDictionary<NSString *,NSArray *> *baseline;
     NSDictionary *target;
     NSMutableArray<NSDictionary *> *works;
     BOOL paused, observing, busy;
@@ -233,7 +234,7 @@ static NSString *productTitle() {
     if(!observing) return;
     observing=NO; generation++;
     for(FullScreenSession *task in sessions.allValues) task.cancelled=YES;
-    [sessions removeAllObjects]; [armed removeAllObjects];
+    [sessions removeAllObjects]; [armed removeAllObjects]; [baseline removeAllObjects];
     [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
     [timer invalidate]; [space() removeObserver:self forKeyPath:@"runningApplications"];
     [space().notificationCenter removeObserver:self];
@@ -498,26 +499,34 @@ static NSString *productTitle() {
     if(choice && ![self confirmScreen:d]) { [x selectItemAtIndex:screenMode(d)]; return; }
     NSString *path=d[@"path"];
     sessions[path].cancelled=YES;
-    [sessions removeObjectForKey:path]; [armed removeObjectForKey:path];
+    [sessions removeObjectForKey:path]; [armed removeObjectForKey:path]; [baseline removeObjectForKey:path];
     d[@"full"]=@(choice!=0); d[@"screenKey"]=choice==2?@"F11":nil;
     works[i]=d;
     [self save]; [self sync:NO];
 }
 - (void)syncScreens:(NSArray<NSRunningApplication *> *)apps {
+    if(!baseline) baseline=[NSMutableDictionary new];
     NSMutableSet *enabled=[NSMutableSet new];
     for(NSDictionary *d in works){
         if(paused || ![d[@"on"] boolValue] || ![d[@"full"] boolValue] || ![d[@"id"] length]) continue;
         NSString *path=d[@"path"];
         [enabled addObject:path];
-        if(!armed[path]) armed[path]=[NSDate date];
+        if(!armed[path]){
+            armed[path]=[NSDate date];
+            NSMutableArray *existing=[NSMutableArray new];
+            for(NSRunningApplication *a in apps)
+                if([normalized(a.bundleURL) isEqual:normalized([NSURL fileURLWithPath:path])]) [existing addObject:a];
+            baseline[path]=existing;
+        }
         FullScreenSession *old=sessions[path];
         if(old && old->process.terminated) old.cancelled=YES;
         for(NSRunningApplication *app in apps){
-            if(!matches(app,d) || (old && [old->process isEqual:app])) continue;
+            if(!screenMatch(app,d) || (old && [old->process isEqual:app])) continue;
             // Only process births after arming qualify. No startup replay,
             // no trigger from activation or from re-enabling an existing PID.
-            if(!app.launchDate || [app.launchDate compare:armed[path]]!=NSOrderedDescending ||
-               -app.launchDate.timeIntervalSinceNow>20) continue;
+            if(app.launchDate){
+                if([app.launchDate compare:armed[path]]!=NSOrderedDescending || -app.launchDate.timeIntervalSinceNow>20) continue;
+            } else if([baseline[path] containsObject:app]) continue;
             if(old && !old->process.terminated) continue;
             FullScreenSession *task=[FullScreenSession new];
             task->entry=[d copy]; task->process=app; sessions[path]=task;
@@ -526,7 +535,7 @@ static NSString *productTitle() {
     }
     for(NSString *path in armed.allKeys) if(![enabled containsObject:path]){
         sessions[path].cancelled=YES;
-        [sessions removeObjectForKey:path]; [armed removeObjectForKey:path];
+        [sessions removeObjectForKey:path]; [armed removeObjectForKey:path]; [baseline removeObjectForKey:path];
     }
 }
 - (void)changeDelay:(NSStepper *)x { delay=x.integerValue; engine.due=0; [self save]; [self sync:NO]; }
@@ -574,19 +583,27 @@ static NSString *productTitle() {
         BOOL found=NO;
         NSString *why=workState(d,apps,out,&found);
         [out appendFormat:@"\n%@ · %@",found?@"匹配":@"未匹配",why];
-        if([d[@"full"] boolValue]){
+        if(!screenMode(d)) [out appendString:@"\n启动后全屏 · 关闭"];
+        else {
             NSString *state=paused?@"已暂停":![d[@"on"] boolValue]?@"已禁用":
-                (sessions[d[@"path"]].status ?: @"等待下次启动，须标识及路径均匹配");
+                (sessions[d[@"path"]].status ?: @"尚无本轮请求");
             FullScreenSession *task=sessions[d[@"path"]];
             [out appendFormat:@"\n启动后全屏 · %@ · %@",modeName(d),state];
             if(task) [out appendFormat:@" · PID %d · %@",task->process.processIdentifier,
                 task->process.terminated?@"已结束":task->process.active?@"前台":@"后台"];
-            else if(found && !paused && [d[@"on"] boolValue]){
-                for(NSRunningApplication *a in apps) if(matches(a,d)){
-                    [out appendFormat:@" · %@",!a.launchDate?@"无法确认启动时间":
-                        [a.launchDate compare:armed[d[@"path"]]]!=NSOrderedDescending?@"启用前已运行":@"超过启动期限"];
-                    break;
+            if(found && !paused && [d[@"on"] boolValue]){
+                BOOL eligible=NO;
+                for(NSRunningApplication *a in apps) if(screenMatch(a,d)){
+                    eligible=YES;
+                    [out appendFormat:@" · PID %d 身份核对通过（%@）",a.processIdentifier,
+                       a.bundleIdentifier.length?@"标识与路径":@"应用包与可执行文件"];
+                    if(!task || ![task->process isEqual:a]){
+                        BOOL existed=a.launchDate?[a.launchDate compare:armed[d[@"path"]]]!=NSOrderedDescending:
+                            [baseline[d[@"path"]] containsObject:a];
+                        [out appendString:existed?@" · 启用前已运行":@" · 当前未排入启动任务"];
+                    }
                 }
+                if(!eligible) [out appendString:@" · 窗口身份核对失败，请检查应用包、标识与主程序路径"];
             }
             if(!targetOption()) [out appendString:@" · 系统缺少分应用接口"];
         }
