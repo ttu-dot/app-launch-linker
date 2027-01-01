@@ -119,7 +119,14 @@ struct ScreenPlan {
 - (BOOL)writeOnce {
     if(!windowRef || !scopedTrust(entry[@"id"]) || ![self current] || !process.active ||
        NSProcessInfo.processInfo.systemUptime>=deadline || self.cancelled) return NO;
-    return AXUIElementSetAttributeValue((__bridge AXUIElementRef)windowRef,CFSTR("AXFullScreen"),kCFBooleanTrue)==kAXErrorSuccess;
+    // Recheck the same standard main window immediately before the only write.
+    AXUIElementRef w=(__bridge AXUIElementRef)windowRef;
+    AXError error;
+    if(![readAX(w,kAXMainAttribute,&error) isEqual:@YES] ||
+       ![readAX(w,CFSTR("AXFullScreen"),&error) isEqual:@NO] ||
+       ![self current] || !process.active || self.cancelled ||
+       NSProcessInfo.processInfo.systemUptime>=deadline) return NO;
+    return AXUIElementSetAttributeValue(w,CFSTR("AXFullScreen"),kCFBooleanTrue)==kAXErrorSuccess;
 }
 - (void)tick {
     if(self.cancelled || plan.done) return;

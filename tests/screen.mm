@@ -40,6 +40,44 @@ static void testPlan(){
 - (BOOL)isTerminated { return _terminated; }
 - (BOOL)isActive { return _active; }
 @end
+@interface TestScreen : FullScreenSession {
+@public
+    int reads,writes;
+    ScreenStep initial;
+}
+@end
+@implementation TestScreen
+- (BOOL)current { return !self.cancelled; }
+- (ScreenStep)probe {
+    ++reads;
+    if(initial!=ScreenStep::wait) return initial;
+    if(reads==1) return ScreenStep::wait;
+    return writes?ScreenStep::full:ScreenStep::ready;
+}
+- (BOOL)writeOnce { ++writes; return YES; }
+@end
+static void testAsync(){
+    SyntheticLaunch *front=[SyntheticLaunch new];
+    front.launchDate=[NSDate date]; front.active=YES;
+    TestScreen *late=[TestScreen new], *denied=[TestScreen new], *already=[TestScreen new], *away=[TestScreen new];
+    denied->initial=ScreenStep::denied; already->initial=ScreenStep::full;
+    for(TestScreen *task in @[late,denied,already,away]){
+        task->process=(NSRunningApplication *)(id)front;
+        [task start];
+    }
+    Linker *l=[Linker new]; l->sessions=[@{@"test":away} mutableCopy];
+    [l deactivated:[NSNotification notificationWithName:NSWorkspaceDidDeactivateApplicationNotification
+        object:nil userInfo:@{NSWorkspaceApplicationKey:front}]];
+    assert(away.cancelled);
+    for(int n=0;n<80 && ![late.status containsString:@"已确认"];n++) pump(.05);
+    assert(late->writes==1 && late->reads==3);
+    assert(denied->writes==0 && denied->reads==1);
+    assert(already->writes==0 && already->reads==1);
+    assert(away->writes==0 && away->reads==0);
+    [late tick]; pump(.1); assert(late->writes==1);
+    NSLog(@"Screen asynchronous delay, already full, denial and switch mocks passed");
+}
+
 static void testLifecycle(){
     Linker *l=[Linker new];
     l->sessions=[NSMutableDictionary new]; l->armed=[NSMutableDictionary new];
@@ -75,7 +113,7 @@ int main(){
     @autoreleasepool {
         alarm(40);
         [NSApplication sharedApplication]; [NSApp finishLaunching];
-        testPlan(); testLifecycle();
+        testPlan(); testLifecycle(); testAsync();
         if(![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){27,3,0}])
             assert(!targetOption());
         // Exercise only this fixture's own NSWindow. No external AX grant.

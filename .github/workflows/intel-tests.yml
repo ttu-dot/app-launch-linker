@@ -6,6 +6,7 @@ on:
       - '.github/workflows/intel-tests.yml'
       - '*.mm'
       - 'Engine.hpp'
+      - 'FullScreen.h'
       - 'tests/**'
       - 'build.sh'
 permissions:

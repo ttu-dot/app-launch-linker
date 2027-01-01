@@ -200,6 +200,7 @@ static constexpr NSInteger rowHeight=35;
     [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
     for(NSNotificationName event in @[NSWorkspaceDidWakeNotification,NSWorkspaceDidLaunchApplicationNotification,NSWorkspaceDidTerminateApplicationNotification])
         [space().notificationCenter addObserver:self selector:@selector(wake:) name:event object:nil];
+    [space().notificationCenter addObserver:self selector:@selector(deactivated:) name:NSWorkspaceDidDeactivateApplicationNotification object:nil];
     [self sync:NO];
     if(!d) [self show:nil];
 }
@@ -216,6 +217,16 @@ static constexpr NSInteger rowHeight=35;
 - (void)exitTool:(id)x { [self shutdown]; [NSApp terminate:nil]; }
 - (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)d context:(void *)c {
     dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; });
+}
+// Losing the foreground can only cancel an existing launch, never start one.
+- (void)deactivated:(NSNotification *)n {
+    NSRunningApplication *app=n.userInfo[NSWorkspaceApplicationKey];
+    for(FullScreenSession *task in sessions.allValues){
+        if([task->process isEqual:app] && !task.cancelled && [task.status isEqual:@"等待主窗口"]){
+            task.cancelled=YES;
+            task.status=@"已切换应用，跳过";
+        }
+    }
 }
 - (void)wake:(NSNotification *)n { dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; }); }
 - (void)applicationDidBecomeActive:(NSNotification *)n { [self sync:NO]; }
