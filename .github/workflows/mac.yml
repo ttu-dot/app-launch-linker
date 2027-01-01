@@ -1,0 +1,14 @@
+name: macOS
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: sw_vers && uname -m && bash build.sh
