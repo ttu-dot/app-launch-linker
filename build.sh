@@ -17,8 +17,8 @@ bundle() {
 <key>CFBundleName</key><string>$1</string>
 <key>CFBundleExecutable</key><string>Launcher</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.3</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.0.4</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Link.icns</string>
@@ -48,6 +48,10 @@ if test -f tests/e2e.mm; then
   for n in {1..10}; do
     dir="build/Work$n.app"
     cp -R build/WorkA.app "$dir"
+    if [[ "$n" == 10 ]]; then
+      cp "$dir/Contents/MacOS/Launcher" "$dir/Contents/MacOS/Launcher-bin"
+      cp "$dir/Contents/MacOS/Launcher" "$dir/Contents/MacOS/Helper"
+    fi
     plutil -replace CFBundleIdentifier -string "io.github.ttu-dot.Work$n" "$dir/Contents/Info.plist"
     codesign -s - --force "$dir"
   done

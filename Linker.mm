@@ -114,6 +114,22 @@ static constexpr NSInteger rowHeight=35;
 - (BOOL)isFlipped { return YES; }
 @end
 
+@interface ModePicker : NSPopUpButton
+@end
+@implementation ModePicker
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)keyDown:(NSEvent *)event {
+    NSString *s=event.charactersIgnoringModifiers;
+    if(s.length==1){
+        NSInteger index=self.tag-10000;
+        switch([s characterAtIndex:0]){
+            case NSLeftArrowFunctionKey: [self.window makeFirstResponder:[self.superview viewWithTag:index]]; return;
+            case NSRightArrowFunctionKey: [self.window makeFirstResponder:[self.superview viewWithTag:-100-index]]; return;
+        }
+    }
+    [super keyDown:event];
+}
+@end
 @interface WorkButton : NSButton
 @end
 @implementation WorkButton
@@ -138,7 +154,7 @@ static constexpr NSInteger rowHeight=35;
         }
         if(index<1) return;
         NSView *next=[self.superview viewWithTag:col==2?-index-100:col==1?index+10000:index];
-        if([next isKindOfClass:WorkButton.class]) [self.window makeFirstResponder:next];
+        if([next isKindOfClass:WorkButton.class] || [next isKindOfClass:ModePicker.class]) [self.window makeFirstResponder:next];
         return;
     }
     [super keyDown:event];
@@ -154,6 +170,7 @@ static NSString *productTitle() {
     Engine engine;
     NSMutableDictionary<NSString *,FullScreenSession *> *sessions;
     NSMutableDictionary<NSString *,NSDate *> *armed;
+    NSMutableDictionary<NSString *,NSArray *> *baseline;
     NSDictionary *target;
     NSMutableArray<NSDictionary *> *works;
     BOOL paused, observing, busy;
@@ -210,7 +227,6 @@ static NSString *productTitle() {
     [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
     for(NSNotificationName event in @[NSWorkspaceDidWakeNotification,NSWorkspaceDidLaunchApplicationNotification,NSWorkspaceDidTerminateApplicationNotification])
         [space().notificationCenter addObserver:self selector:@selector(wake:) name:event object:nil];
-    [space().notificationCenter addObserver:self selector:@selector(deactivated:) name:NSWorkspaceDidDeactivateApplicationNotification object:nil];
     [self sync:NO];
     if(!d) [self show:nil];
 }
@@ -218,7 +234,7 @@ static NSString *productTitle() {
     if(!observing) return;
     observing=NO; generation++;
     for(FullScreenSession *task in sessions.allValues) task.cancelled=YES;
-    [sessions removeAllObjects]; [armed removeAllObjects];
+    [sessions removeAllObjects]; [armed removeAllObjects]; [baseline removeAllObjects];
     [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
     [timer invalidate]; [space() removeObserver:self forKeyPath:@"runningApplications"];
     [space().notificationCenter removeObserver:self];
@@ -227,16 +243,6 @@ static NSString *productTitle() {
 - (void)exitTool:(id)x { [self shutdown]; [NSApp terminate:nil]; }
 - (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)d context:(void *)c {
     dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; });
-}
-// Losing the foreground can only cancel an existing launch, never start one.
-- (void)deactivated:(NSNotification *)n {
-    NSRunningApplication *app=n.userInfo[NSWorkspaceApplicationKey];
-    for(FullScreenSession *task in sessions.allValues){
-        if([task->process isEqual:app] && !task.cancelled && [task.status isEqual:@"等待主窗口"]){
-            task.cancelled=YES;
-            task.status=@"已切换应用，跳过";
-        }
-    }
 }
 - (void)wake:(NSNotification *)n { dispatch_async(dispatch_get_main_queue(), ^{ [self sync:NO]; }); }
 - (void)applicationDidBecomeActive:(NSNotification *)n { [self sync:NO]; }
@@ -376,7 +382,8 @@ static NSString *productTitle() {
         section(@"先选目标，再添加工作应用",@"在设置中点「暂停联动」，再点「选择目标」，选要跟随启动的应用，例如 TourBox Console。点「添加工作应用」选择一个或多个主程序。勾选表示启用，取消勾选可暂时停用。「移除」只从列表删除。");
         section(@"什么时候启动和退出？",@"点「恢复联动」。只要任一启用的工作应用在运行，目标就会运行。关闭窗口不等于退出。最后一个退出后，工具默认等 3 秒再复查，可调为 1 至 5 秒。若仍无工作应用，手动打开的目标也会收到退出请求。单独使用目标前请先暂停。");
         section(@"没有触发怎么办？",@"保持工作应用打开，点「匹配诊断」检查路径、启用状态和运行情况。分享诊断前请遮盖私人路径。手动退出目标后，本轮不会反复启动，可点「手动重试」。");
-        section(@"启动后全屏（默认关闭）",@"只给需要的工作应用勾选。macOS 27.3 起仅授权指定应用，不要授予全局控制权限。没有单项选择就保持关闭。完全退出并重新启动工作应用后才会尝试。没有可用按钮、权限不足或窗口未就绪时静默跳过，不影响联动。");
+        section(@"启动后全屏（默认关闭）",@"选「系统全屏」或「F11（实验）」，下次启动时尝试一次。只为指定应用授权，不要授予全局控制。无法核实权限就跳过。升级后可在系统设置中重新核对单项授权。");
+        section(@"何时用 F11？",@"仅用于不会记住全屏、且按 F11 确实能全屏的应用。状态不可读时可能切出已有全屏。只向本次启动的进程投递，系统可能拦截。没有回执，请在「匹配诊断」查看。");
         section(@"登录与升级",@"「登录时启动」默认关闭。开启后可在系统登录项中批准。升级时退出工具，再用新版替换旧版即可保留配置，不要恢复默认。");
         section(@"卸载",@"点「准备卸载」注销登录项，可选清除配置。工具退出后，将它拖到废纸篓。");
         [guideText.textStorage setAttributedString:body];
@@ -444,11 +451,11 @@ static NSString *productTitle() {
         b.state=[d[@"on"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
         [rows addSubview:b];
         [self label:rows x:216 y:y+5 width:94].tag=1000+i;
-        WorkButton *full=[[WorkButton alloc] initWithFrame:NSMakeRect(312,y+4,120,25)];
-        [full setButtonType:NSButtonTypeSwitch];
-        full.title=@"启动后全屏"; full.target=self; full.action=@selector(fullScreenOption:);
-        full.tag=10001+i; full.state=[d[@"full"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
-        full.toolTip=@"仅下次启动时尝试整个屏幕。结果见匹配诊断。";
+        ModePicker *full=[[ModePicker alloc] initWithFrame:NSMakeRect(311,y+2,123,28) pullsDown:NO];
+        [full addItemsWithTitles:@[@"关闭全屏",@"系统全屏",@"F11（实验）"]];
+        [full selectItemAtIndex:screenMode(d)];
+        full.target=self; full.action=@selector(fullScreenOption:); full.tag=10001+i;
+        full.toolTip=@"下次启动时尝试一次。F11 可能切出已有全屏。结果见匹配诊断。";
         [rows addSubview:full];
         WorkButton *remove=[[WorkButton alloc] initWithFrame:NSMakeRect(438,y,85,32)];
         remove.title=@"移除"; remove.target=self; remove.action=@selector(remove:);
@@ -475,47 +482,60 @@ static NSString *productTitle() {
 - (void)changed { [self rebuild]; [self save]; [self sync:NO]; }
 - (BOOL)confirmScreen:(NSDictionary *)entry {
     if(!targetOption() || ![entry[@"id"] length]){
-        [self alert:@"无法核实分应用授权支持。需要 macOS 27.3 或更高版本及有效应用标识。请勿授予全局控制权限。"];
+        [self alert:@"需要 macOS 27.3 的分应用授权接口及有效应用标识。"];
         return NO;
     }
+    if(scopedTrust(entry[@"id"])) return YES;
     NSAlert *a=[NSAlert new];
-    a.messageText=[NSString stringWithFormat:@"下次启动 %@ 时进入整个屏幕？",nameOf(entry)];
-    a.informativeText=[NSString stringWithFormat:@"仅在系统设置的隐私与安全性中，给 App Launch Linker 选择此应用（%@）。如果没有单项选择，请取消。不要允许绕过系统保护。工具只检查此应用主窗口的全屏状态与范围，最多请求一次。",entry[@"id"]];
+    a.messageText=[NSString stringWithFormat:@"系统设置 → 隐私与安全性 → 系统与 App 保护覆盖 → App Launch Linker → 仅选择 %@",nameOf(entry)];
     [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"启用"];
     return [a runModal]==NSAlertSecondButtonReturn;
 }
-- (void)fullScreenOption:(NSButton *)x {
+- (void)fullScreenOption:(NSPopUpButton *)x {
     NSInteger i=x.tag-10001;
     NSMutableDictionary *d=[works[i] mutableCopy];
-    BOOL on=x.state==NSControlStateValueOn;
-    if(on && ![self confirmScreen:d]) { x.state=NSControlStateValueOff; return; }
-    d[@"full"]=@(on); works[i]=d;
+    NSInteger choice=x.indexOfSelectedItem;
+    if(choice==screenMode(d)) return;
+    if(choice && ![self confirmScreen:d]) { [x selectItemAtIndex:screenMode(d)]; return; }
+    NSString *path=d[@"path"];
+    sessions[path].cancelled=YES;
+    [sessions removeObjectForKey:path]; [armed removeObjectForKey:path]; [baseline removeObjectForKey:path];
+    d[@"full"]=@(choice!=0); d[@"screenKey"]=choice==2?@"F11":nil;
+    works[i]=d;
     [self save]; [self sync:NO];
 }
 - (void)syncScreens:(NSArray<NSRunningApplication *> *)apps {
+    if(!baseline) baseline=[NSMutableDictionary new];
     NSMutableSet *enabled=[NSMutableSet new];
     for(NSDictionary *d in works){
         if(paused || ![d[@"on"] boolValue] || ![d[@"full"] boolValue] || ![d[@"id"] length]) continue;
         NSString *path=d[@"path"];
         [enabled addObject:path];
-        if(!armed[path]) armed[path]=[NSDate date];
+        if(!armed[path]){
+            armed[path]=[NSDate date];
+            NSMutableArray *existing=[NSMutableArray new];
+            for(NSRunningApplication *a in apps)
+                if([normalized(a.bundleURL) isEqual:normalized([NSURL fileURLWithPath:path])]) [existing addObject:a];
+            baseline[path]=existing;
+        }
         FullScreenSession *old=sessions[path];
         if(old && old->process.terminated) old.cancelled=YES;
         for(NSRunningApplication *app in apps){
-            if(!matches(app,d) || (old && [old->process isEqual:app])) continue;
+            if(!screenMatch(app,d) || (old && [old->process isEqual:app])) continue;
             // Only process births after arming qualify. No startup replay,
             // no trigger from activation or from re-enabling an existing PID.
-            if(!app.launchDate || [app.launchDate compare:armed[path]]!=NSOrderedDescending ||
-               -app.launchDate.timeIntervalSinceNow>13) continue;
+            if(app.launchDate){
+                if([app.launchDate compare:armed[path]]!=NSOrderedDescending || -app.launchDate.timeIntervalSinceNow>20) continue;
+            } else if([baseline[path] containsObject:app]) continue;
             if(old && !old->process.terminated) continue;
             FullScreenSession *task=[FullScreenSession new];
-            task->entry=d; task->process=app; sessions[path]=task;
+            task->entry=[d copy]; task->process=app; sessions[path]=task;
             [task start]; break;
         }
     }
     for(NSString *path in armed.allKeys) if(![enabled containsObject:path]){
         sessions[path].cancelled=YES;
-        [sessions removeObjectForKey:path]; [armed removeObjectForKey:path];
+        [sessions removeObjectForKey:path]; [armed removeObjectForKey:path]; [baseline removeObjectForKey:path];
     }
 }
 - (void)changeDelay:(NSStepper *)x { delay=x.integerValue; engine.due=0; [self save]; [self sync:NO]; }
@@ -556,16 +576,36 @@ static NSString *productTitle() {
 - (void)add:(id)x { [self choose:NO]; }
 - (NSString *)diagnosticText {
     NSMutableString *out=[NSMutableString stringWithFormat:@"%@ · %@",mode.title,actual.title];
+    [out appendFormat:@" · %@",productTitle()];
     NSArray *apps=space().runningApplications;
     for(NSDictionary *d in works){
         [out appendFormat:@"\n\n%@ · %@ · %@",[d[@"on"] boolValue]?@"启用":@"禁用",d[@"path"],d[@"id"]];
         BOOL found=NO;
         NSString *why=workState(d,apps,out,&found);
         [out appendFormat:@"\n%@ · %@",found?@"匹配":@"未匹配",why];
-        if([d[@"full"] boolValue]){
+        if(!screenMode(d)) [out appendString:@"\n启动后全屏 · 关闭"];
+        else {
             NSString *state=paused?@"已暂停":![d[@"on"] boolValue]?@"已禁用":
-                (sessions[d[@"path"]].status ?: @"等待下次启动，须标识及路径均匹配");
-            [out appendFormat:@"\n启动后全屏 · %@",state];
+                (sessions[d[@"path"]].status ?: @"尚无本轮请求");
+            FullScreenSession *task=sessions[d[@"path"]];
+            [out appendFormat:@"\n启动后全屏 · %@ · %@",modeName(d),state];
+            if(task) [out appendFormat:@" · PID %d · %@",task->process.processIdentifier,
+                task->process.terminated?@"已结束":task->process.active?@"前台":@"后台"];
+            if(found && !paused && [d[@"on"] boolValue]){
+                BOOL eligible=NO;
+                for(NSRunningApplication *a in apps) if(screenMatch(a,d)){
+                    eligible=YES;
+                    [out appendFormat:@" · PID %d 身份核对通过（%@）",a.processIdentifier,
+                       a.bundleIdentifier.length?@"标识与路径":@"应用包与可执行文件"];
+                    if(!task || ![task->process isEqual:a]){
+                        BOOL existed=a.launchDate?[a.launchDate compare:armed[d[@"path"]]]!=NSOrderedDescending:
+                            [baseline[d[@"path"]] containsObject:a];
+                        [out appendString:existed?@" · 启用前已运行":@" · 当前未排入启动任务"];
+                    }
+                }
+                if(!eligible) [out appendString:@" · 窗口身份核对失败，请检查应用包、标识与主程序路径"];
+            }
+            if(!targetOption()) [out appendString:@" · 系统缺少分应用接口"];
         }
     }
     return out;
