@@ -121,7 +121,7 @@ static constexpr NSInteger rowHeight=42;
     BOOL witnessed;
     NSUInteger generation;
     NSString *reason,*status;
-    NSRunningApplication *launching;
+    NSRunningApplication *launching,*opened;
 }
 @end
 @implementation TargetState
@@ -315,6 +315,15 @@ static NSString *productTitle() {
             if(!matches(a,target) || app) conflict=YES;
             else app=a;
         }
+        // Launch Services completion can precede the workspace snapshot.
+        // Keep the exact returned process until the snapshot catches up.
+        if(r->opened && (r->opened.terminated || app || engine.pending==Engine::stop)){
+            if(!app && r->opened.terminated && engine.pending==Engine::start){
+                engine.fail(); engine.issue=Engine::disappeared;
+            }
+            r->opened=nil;
+        }
+        if(!app && !conflict && r->opened && matches(r->opened,target)) app=r->opened;
         NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
             conflict?@"存在同标识的其他实例，已停止控制":nil;
         // Workspace snapshots can retain an earlier launch flag. Re-resolve only
@@ -354,6 +363,7 @@ static NSString *productTitle() {
                     if(r->engine.pending==Engine::start && (error || !result)){
                         r->engine.fail(); r->reason=error.localizedDescription ?: @"启动失败";
                     }
+                    if(result && r->engine.pending==Engine::start) r->opened=result;
                     [self sync:NO];
                 });
             }];
