@@ -17,8 +17,8 @@ bundle() {
 <key>CFBundleName</key><string>$1</string>
 <key>CFBundleExecutable</key><string>Launcher</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.5</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.1.0</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Link.icns</string>
@@ -42,10 +42,10 @@ archs=$(lipo -archs "build/App Launch Linker.app/Contents/MacOS/Launcher")
 echo "$archs"
 [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
 if test -f tests/e2e.mm; then
-  for f in WorkA Target; do bundle "$f" "$f" tests/fixture.mm; done
+  for f in WorkA Target Other; do bundle "$f" "$f" tests/fixture.mm; done
   bundle "WorkB 2027" WorkB tests/fixture.mm
   bundle "图像 Studio" WorkC tests/fixture.mm
-  for n in {1..10}; do
+  for n in {1..20}; do
     dir="build/Work$n.app"
     cp -R build/WorkA.app "$dir"
     if [[ "$n" == 10 ]]; then
