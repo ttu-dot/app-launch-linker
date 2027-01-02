@@ -56,12 +56,7 @@ if test -f tests/e2e.mm; then
     codesign -s - --force "$dir"
   done
   bundle Layout Layout tests/layout.mm
-  build/Layout.app/Contents/MacOS/Launcher &
-  layout_pid=$!
-  ( sleep 18; if kill -0 "$layout_pid" 2>/dev/null; then sample "$layout_pid" 1 -file build/layout-sample.txt && head -100 build/layout-sample.txt; fi ) &
-  monitor_pid=$!
-  wait "$layout_pid"
-  wait "$monitor_pid"
+  build/Layout.app/Contents/MacOS/Launcher
   build/Layout.app/Contents/MacOS/Launcher reopen
   bundle Harness Harness tests/e2e.mm
   build/Harness.app/Contents/MacOS/Launcher 2>build/test.log || { cat build/test.log; exit 1; }
