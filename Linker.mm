@@ -307,32 +307,32 @@ static NSString *productTitle() {
         }
         BOOL start=[target[@"start"] boolValue],stop=[target[@"exit"] boolValue];
         BOOL enabled=[target[@"on"] boolValue] && eligible && (start || stop);
-    NSRunningApplication *app=nil;
-    BOOL conflict=NO;
-    for(NSRunningApplication *a in apps) if(!a.terminated && [a.bundleIdentifier isEqual:target[@"id"]]){
-        if(!matches(a,target) || app) conflict=YES;
-        else app=a;
-    }
-    NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
-        conflict?@"存在同标识的其他实例，已停止控制":nil;
-    // Workspace snapshots can retain an earlier launch flag. Re-resolve only
-    // the configured target, preserving the exact PID and bundle URL check.
-    if(app){
-        for(NSRunningApplication *fresh in [NSRunningApplication runningApplicationsWithBundleIdentifier:target[@"id"]]){
-            if(fresh.processIdentifier==app.processIdentifier && matches(fresh,target) && fresh.finishedLaunching){
-                app=fresh;
-                break;
+        NSRunningApplication *app=nil;
+        BOOL conflict=NO;
+        for(NSRunningApplication *a in apps) if(!a.terminated && [a.bundleIdentifier isEqual:target[@"id"]]){
+            if(!matches(a,target) || app) conflict=YES;
+            else app=a;
+        }
+        NSString *blocked=!target?@"请先选择联动目标":!valid(target)?@"目标路径失效，请重新选择":
+            conflict?@"存在同标识的其他实例，已停止控制":nil;
+        // Workspace snapshots can retain an earlier launch flag. Re-resolve only
+        // the configured target, preserving the exact PID and bundle URL check.
+        if(app){
+            for(NSRunningApplication *fresh in [NSRunningApplication runningApplicationsWithBundleIdentifier:target[@"id"]]){
+                if(fresh.processIdentifier==app.processIdentifier && matches(fresh,target) && fresh.finishedLaunching){
+                    app=fresh;
+                    break;
+                }
             }
         }
-    }
-    if(launching && (launching.processIdentifier!=app.processIdentifier || app.finishedLaunching)){
-        [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
-    }
-    if(!launching && app && !app.finishedLaunching){
-        launching=app;
-        [launching addObserver:self forKeyPath:@"finishedLaunching" options:0 context:nullptr];
-    }
-    double now=NSProcessInfo.processInfo.systemUptime;
+        if(launching && (launching.processIdentifier!=app.processIdentifier || app.finishedLaunching)){
+            [launching removeObserver:self forKeyPath:@"finishedLaunching"]; launching=nil;
+        }
+        if(!launching && app && !app.finishedLaunching){
+            launching=app;
+            [launching addObserver:self forKeyPath:@"finishedLaunching" options:0 context:nullptr];
+        }
+        double now=NSProcessInfo.processInfo.systemUptime;
 
         BOOL suspend=paused || !enabled || blocked!=nil;
         if(suspend) r->witnessed=NO;
@@ -340,25 +340,25 @@ static NSString *productTitle() {
         if(!app && !demand && engine.pending!=Engine::start) r->witnessed=NO;
         Engine::Action action=engine.update(now,demand,app.processIdentifier,suspend,retry,
             (int)MAX(1,MIN(5,[target[@"delay"] integerValue])),app.finishedLaunching,start,stop && r->witnessed);
-    if(engine.issue==Engine::ok) reason=nil;
-    if(action==Engine::start){
-        NSUInteger token=++r->generation;
-        NSWorkspaceOpenConfiguration *c=[NSWorkspaceOpenConfiguration configuration];
-        c.activates=NO; c.createsNewApplicationInstance=NO;
-        [space() openApplicationAtURL:[NSURL fileURLWithPath:target[@"path"]] configuration:c
-          completionHandler:^(NSRunningApplication *result,NSError *error){
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if(self->states[key]!=r || token!=r->generation || !self->observing) return;
-                if(r->engine.pending==Engine::start && (error || !result)){
-                    r->engine.fail(); r->reason=error.localizedDescription ?: @"启动失败";
-                }
-                [self sync:NO];
-            });
-        }];
-    } else if(action==Engine::stop && !app.terminated && ![app terminate]){
-        engine.fail(); reason=@"目标拒绝退出";
-    }
-    double deadline=engine.due ?: engine.timeout;
+        if(engine.issue==Engine::ok) reason=nil;
+        if(action==Engine::start){
+            NSUInteger token=++r->generation;
+            NSWorkspaceOpenConfiguration *c=[NSWorkspaceOpenConfiguration configuration];
+            c.activates=NO; c.createsNewApplicationInstance=NO;
+            [space() openApplicationAtURL:[NSURL fileURLWithPath:target[@"path"]] configuration:c
+              completionHandler:^(NSRunningApplication *result,NSError *error){
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if(self->states[key]!=r || token!=r->generation || !self->observing) return;
+                    if(r->engine.pending==Engine::start && (error || !result)){
+                        r->engine.fail(); r->reason=error.localizedDescription ?: @"启动失败";
+                    }
+                    [self sync:NO];
+                });
+            }];
+        } else if(action==Engine::stop && !app.terminated && ![app terminate]){
+            engine.fail(); reason=@"目标拒绝退出";
+        }
+        double deadline=engine.due ?: engine.timeout;
 
         if(deadline && (!earliest || earliest>deadline)) earliest=deadline;
     NSString *issue=reason ?: (engine.issue==Engine::disappeared?@"目标已退出，本轮不再重启":
@@ -386,7 +386,7 @@ static NSString *productTitle() {
     item.button.title=paused?@" Ⅱ":warning?@" !":@"";
     toggle.title=paused?@"恢复全部自动化":@"暂停全部自动化";
     pauseButton.title=toggle.title;
-    active.title=[@"工作中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
+    active.title=[@"触发中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
 
     actual.title=reports.count?[reports componentsJoinedByString:@"、"]:@"未设置联动应用";
     SMAppServiceStatus s=SMAppService.mainAppService.status;
@@ -504,7 +504,7 @@ static NSString *productTitle() {
 - (void)rebuild {
     for(int side=0;side<2;side++){
         NSView *v=side?linkedRows:rows;
-        NSArray *list=side?targets:works;
+        NSArray *list=side?(NSArray *)targets:(NSArray *)works;
         for(NSView *child in v.subviews.copy) [child removeFromSuperview];
         [v setFrameSize:NSMakeSize(798,MAX(42,(NSInteger)list.count*rowHeight))];
         if(!list.count) [self label:v x:16 y:11 width:758].stringValue=side?@"可选 · 添加联动应用后，点击已选数量来指定触发应用":@"添加触发应用，可单独启用启动后全屏";
@@ -538,6 +538,7 @@ static NSString *productTitle() {
     }
 }
 - (void)option:(NSControl *)x {
+    if(resetting) return;
     BOOL isTarget=x.superview==linkedRows;
     NSInteger i=(x.tag-1)%10000,k=x.tag/10000;
     if(isTarget){
@@ -560,6 +561,7 @@ static NSString *productTitle() {
     [self save]; [self sync:NO];
 }
 - (void)selectSources:(NSButton *)sender {
+    if(resetting) return;
     [pop close]; editing=targets[sender.tag-50001];
     pop=[NSPopover new]; pop.behavior=NSPopoverBehaviorTransient;
     NSViewController *vc=[NSViewController new];
@@ -582,6 +584,7 @@ static NSString *productTitle() {
 }
 - (void)done:(id)sender { [pop close]; }
 - (void)source:(NSButton *)x {
+    if(resetting) return;
     NSUInteger i=[targets indexOfObjectIdenticalTo:editing];
     if(i==NSNotFound) return;
     NSMutableArray *paths=[editing[@"sources"] mutableCopy];
@@ -650,6 +653,7 @@ static NSString *productTitle() {
 }
 
 - (void)remove:(NSButton *)x {
+    if(resetting) return;
     [pop close];
     NSUInteger i=x.tag-60001;
     if(x.superview==linkedRows){
@@ -690,6 +694,7 @@ static NSString *productTitle() {
     return [p runModal]==NSModalResponseOK?p.URLs:@[];
 }
 - (void)choose:(BOOL)isTarget {
+    if(resetting) return;
     NSArray *selection=[self selectedURLs:isTarget];
     NSMutableArray *bad=[NSMutableArray new];
     for(NSURL *url in selection) if(![self insert:url asTarget:isTarget]) [bad addObject:url.lastPathComponent];
@@ -763,7 +768,7 @@ static NSString *productTitle() {
             (s.status==SMAppServiceStatusNotRegistered || s.status==SMAppServiceStatusNotFound || [s unregisterAndReturnError:&error]);
         dispatch_async(dispatch_get_main_queue(), ^{
 
-            self->busy=NO; self->login.enabled=YES;
+            self->busy=NO; self->login.enabled=YES; self->window.ignoresMouseEvents=NO;
             if(!success || (!on && s.status!=SMAppServiceStatusNotRegistered && s.status!=SMAppServiceStatusNotFound)){
                 if(self->resetting){ self->paused=YES; self->resetting=NO; [self save]; }
                 [self alert:error.localizedDescription ?: @"无法确认登录项已移除，请检查系统登录项"];
@@ -787,7 +792,7 @@ static NSString *productTitle() {
 }
 - (void)clearSettings {
     if(busy || resetting) return;
-    resetting=YES; [pop close]; editing=nil; [self discardStates];
+    resetting=YES; window.ignoresMouseEvents=YES; [pop close]; editing=nil; [self discardStates];
     for(FullScreenSession *task in sessions.allValues) task.cancelled=YES;
     [sessions removeAllObjects]; [armed removeAllObjects]; [baseline removeAllObjects];
     [self applyLoginEnabled:NO completion:^{
@@ -798,6 +803,7 @@ static NSString *productTitle() {
     }];
 }
 - (void)uninstall:(id)x {
+    if(resetting) return;
     NSAlert *a=[NSAlert new]; a.messageText=@"注销登录项并退出工具？";
     a.informativeText=@"退出后，请将 App Launch Linker 拖到废纸篓。目标应用保持当前状态。";
     a.showsSuppressionButton=YES; a.suppressionButton.title=@"同时清除联动配置";
