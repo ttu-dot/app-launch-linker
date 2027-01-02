@@ -94,11 +94,14 @@ int main(int argc,char **argv){
         [NSApplication sharedApplication]; [NSApp finishLaunching];
         NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
         BOOL seed=argc==1;
-        if(seed) [prefs removeObjectForKey:@"config"];
+        if(seed) [prefs setObject:@{@"works":@[],@"delay":@3} forKey:@"config"];
         Linker *l=[LayoutHarness new];
         [l applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
         [l show:nil]; render(l);
         if(seed){
+            assert(l->linked && l->autoExit && l->exitBox.enabled);
+            [l->exitBox performClick:nil]; [l->linkBox performClick:nil];
+            assert(!l->linked && !l->autoExit && !l->exitBox.enabled);
             for(int i=1;i<=10;i++){
                 assert(reachable(l->addButton));
                 [l->addButton performClick:nil];
@@ -122,6 +125,8 @@ int main(int argc,char **argv){
             l->works[1]=legacy; [l save];
             [prefs synchronize];
         } else {
+            assert(!l->linked && !l->autoExit && !l->target && !l->step.enabled);
+            assert(![l->detail.stringValue containsString:@"请先选择"]);
             testGuide(l);
             assert(l->works.count==10 && [l->works[2][@"full"] boolValue]);
             NSDictionary *restored=[prefs dictionaryForKey:@"config"][@"works"][1];
@@ -130,6 +135,9 @@ int main(int argc,char **argv){
             for(int i=1;i<=10;i++) assert([l->works[i-1][@"path"] isEqual:canonical(fixture(i)).path]);
             [l->window setContentSize:l->window.contentMinSize];
             row(l,3);
+            assert(reachable(l->linkBox) && reachable(l->exitBox));
+            assert(!NSIntersectsRect(l->linkBox.frame,l->exitBox.frame));
+            assert(l->exitBox.intrinsicContentSize.width<=l->exitBox.frame.size.width);
             NSScrollView *scroll=l->rows.enclosingScrollView;
             assert(scroll.hasVerticalScroller && scroll.contentSize.height<l->rows.frame.size.height);
             [l->rows scrollPoint:NSZeroPoint];
