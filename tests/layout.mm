@@ -127,6 +127,18 @@ int main(int argc,char **argv){
         } else {
             assert(!l->linked && !l->autoExit && !l->target && !l->step.enabled);
             assert(![l->detail.stringValue containsString:@"请先选择"]);
+            NSString *path=l->works[2][@"path"];
+            assert(l->armed[path] && !l->paused && !l->linkMenu.state);
+            NSMenu *menu=l->item.menu;
+            for(int i=0;i<2;i++){
+                [menu performActionForItemAtIndex:[menu indexOfItem:l->linkMenu]];
+                assert(l->linked==(i==0) && l->linkBox.state==l->linked && l->armed[path]);
+            }
+            assert([l->toggle.title isEqual:@"暂停全部自动化"]);
+            [l->pauseButton performClick:nil];
+            assert(!l->armed.count && [l->toggle.title isEqual:@"恢复全部自动化"]);
+            [l->pauseButton performClick:nil];
+            assert(l->armed[path] && !l->linked);
             testGuide(l);
             assert(l->works.count==10 && [l->works[2][@"full"] boolValue]);
             NSDictionary *restored=[prefs dictionaryForKey:@"config"][@"works"][1];
