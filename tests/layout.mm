@@ -25,24 +25,24 @@ static NSDictionary *entry(int i){
 }
 int main(int argc,char **argv){
  @autoreleasepool{
-    alarm(100);
+    alarm(45); NSLog(@"Layout start"); @try {
     [NSApplication sharedApplication]; [NSApp finishLaunching];
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
     if(argc==1) [prefs setObject:@{@"works":@[entry(1)],@"target":entry(11),@"delay":@4,@"paused":@YES} forKey:@"config"];
-    Linker *l=[Linker new]; [l applicationDidFinishLaunching:nil]; [l show:nil]; render(l);
+    Linker *l=[Linker new]; NSLog(@"Init"); [l applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]]; NSLog(@"Show"); [l show:nil]; render(l);
     assert(l->paused && [l->works[0][@"full"] boolValue] && [l->targets[0][@"delay"] intValue]==4);
     if(argc==1){
         assert([l->targets[0][@"sources"] count]==1);
         for(int i=2;i<=9;i++){
-            assert([l insert:fixture(i) asTarget:NO]);
+            NSLog(@"Adding %d",i); assert([l insert:fixture(i) asTarget:NO]);
             assert([l insert:fixture(i+10) asTarget:YES]);
         }
         [l->linkedRows scrollPoint:NSZeroPoint]; render(l);
-        [(NSButton *)[l->linkedRows viewWithTag:50001] performClick:nil]; render(l);
-        assert(l->pop.shown);
+        NSLog(@"Open popup"); [(NSButton *)[l->linkedRows viewWithTag:50001] performClick:nil]; render(l);
+        NSLog(@"Popup shown"); assert(l->pop.shown);
         for(NSButton *b in l->pop.contentViewController.view.subviews)
             if(b.tag==-1 && [b isKindOfClass:NSButton.class]) [b performClick:nil];
-        [l->pop close];
+        NSLog(@"Closing popup"); [l->pop close];
         assert([l->targets[0][@"sources"] count]==9);
         assert([l insert:fixture(10) asTarget:NO] && [l insert:fixture(20) asTarget:YES]);
         [(NSButton *)[l->linkedRows viewWithTag:20010] performClick:nil];
@@ -68,7 +68,14 @@ int main(int argc,char **argv){
         [l clearSettings];
         for(int j=0;j<50 && l->busy;j++) render(l);
         assert(!l->busy && !l->targets.count && !l->works.count && ![prefs dictionaryForKey:@"config"]);
+        [l shutdown];
+        [prefs setObject:@{@"works":@[entry(1)],@"target":entry(11),@"linked":@NO,@"autoExit":@NO} forKey:@"config"];
+        l=[Linker new]; [l applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
+        assert(![l->targets[0][@"on"] boolValue] && ![l->targets[0][@"exit"] boolValue]);
+        assert(l->armed[entry(1)[@"path"]] && !l->timer);
+        [prefs removeObjectForKey:@"config"];
     }
     [l shutdown]; NSLog(@"Migration, snapshot, multi-list layout and persistence OK");
+ } @catch(NSException *e){ NSLog(@"%@ %@",e,e.callStackSymbols); abort(); }
  }
 }
