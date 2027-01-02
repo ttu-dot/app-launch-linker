@@ -151,6 +151,8 @@ static NSString *productTitle() {
     NSMutableArray<NSMutableDictionary *> *targets;
     NSMutableDictionary<NSString *,TargetState *> *states;
     NSView *linkedRows;
+    NSMutableDictionary<NSString *,NSImage *> *icons;
+    NSMutableSet<NSString *> *loadingIcons;
     NSPopover *pop;
     NSMutableDictionary *editing;
     BOOL resetting;
@@ -224,17 +226,11 @@ static NSString *productTitle() {
     guideItem=[m addItemWithTitle:@"帮助 / Help" action:@selector(openGuide:) keyEquivalent:@"?"];
     [m addItemWithTitle:@"退出 App Launch Linker" action:@selector(exitTool:) keyEquivalent:@"q"];
     for(NSMenuItem *entry in m.itemArray) if(entry.action) entry.target=self;
-#ifdef TESTING
-    NSLog(@"[self buildWindow];");
-#endif
     [self buildWindow];
     observing=YES;
     [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
     for(NSNotificationName event in @[NSWorkspaceDidWakeNotification,NSWorkspaceDidLaunchApplicationNotification,NSWorkspaceDidTerminateApplicationNotification])
         [space().notificationCenter addObserver:self selector:@selector(wake:) name:event object:nil];
-#ifdef TESTING
-    NSLog(@"[self sync:NO];");
-#endif
     [self sync:NO];
     if(!d) [self show:nil];
 }
@@ -285,9 +281,6 @@ static NSString *productTitle() {
     for(NSUInteger i=0;i<works.count;i++){
         NSDictionary *d=works[i];
         BOOL found=NO;
-#ifdef TESTING
-    NSLog(@"NSString *why=workState(d,apps,nil,&found);");
-#endif
         NSString *why=workState(d,apps,nil,&found);
         BOOL enabled=[d[@"on"] boolValue];
         if(found && enabled) [names addObject:nameOf(d)];
@@ -343,9 +336,6 @@ static NSString *productTitle() {
         }
         double now=NSProcessInfo.processInfo.systemUptime;
 
-#ifdef TESTING
-    NSLog(@"BOOL suspend=");
-#endif
         BOOL suspend=paused || !enabled || blocked!=nil;
         if(suspend) r->witnessed=NO;
         else if(demand) r->witnessed=YES;
@@ -510,12 +500,30 @@ static NSString *productTitle() {
     [self button:@"匹配诊断…" action:@selector(diagnose:) view:v x:153 y:18 width:126];
     guideButton=[self button:@"帮助 / Help" action:@selector(openGuide:) view:v x:290 y:18 width:139];
     [self button:@"准备卸载…" action:@selector(uninstall:) view:v x:706 y:18 width:136];
-#ifdef TESTING
-    NSLog(@"[self rebuild];");
-#endif
     [self rebuild];
 }
 
+// IconServices may block even on a local bundle. Never wait on the UI thread.
+- (void)loadIcon:(NSString *)path into:(NSImageView *)icon {
+    if(!icons){ icons=[NSMutableDictionary new]; loadingIcons=[NSMutableSet new]; }
+    icon.image=icons[path] ?: [NSImage imageWithSystemSymbolName:@"app" accessibilityDescription:nil];
+    if(icons[path] || [loadingIcons containsObject:path]) return;
+    [loadingIcons addObject:path];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        NSImage *image=[space() iconForFile:path];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self->loadingIcons removeObject:path];
+            if(!image || self->resetting) return;
+            for(NSView *list in @[self->rows,self->linkedRows]){
+                for(NSView *child in list.subviews){
+                    if([child isKindOfClass:NSImageView.class] && [child.toolTip isEqual:path]){
+                        self->icons[path]=image; ((NSImageView *)child).image=image;
+                    }
+                }
+            }
+        });
+    });
+}
 - (void)rebuild {
     for(int side=0;side<2;side++){
         NSView *v=side?linkedRows:rows;
@@ -526,10 +534,7 @@ static NSString *productTitle() {
         for(NSInteger i=0;i<(NSInteger)list.count;i++){
             NSDictionary *d=list[i]; int y=(int)i*rowHeight;
             NSImageView *icon=[[NSImageView alloc] initWithFrame:NSMakeRect(10,y+7,28,28)];
-#ifdef TESTING
-    NSLog(@"icon.image=");
-#endif
-            icon.image=[space() iconForFile:d[@"path"]]; [v addSubview:icon];
+            icon.toolTip=d[@"path"]; [v addSubview:icon]; [self loadIcon:d[@"path"] into:icon];
             NSTextField *name=[self label:v x:45 y:y+10 width:side?177:258];
             name.stringValue=nameOf(d).stringByDeletingPathExtension; name.toolTip=d[@"path"];
             [self label:v x:side?232:320 y:y+10 width:side?82:148].tag=1000+i;
@@ -814,7 +819,7 @@ static NSString *productTitle() {
     for(FullScreenSession *task in sessions.allValues) task.cancelled=YES;
     [sessions removeAllObjects]; [armed removeAllObjects]; [baseline removeAllObjects];
     [self applyLoginEnabled:NO completion:^{
-        [self->works removeAllObjects]; [self->targets removeAllObjects];
+        [self->works removeAllObjects]; [self->targets removeAllObjects]; [self->icons removeAllObjects];
         self->paused=NO;
         [NSUserDefaults.standardUserDefaults removePersistentDomainForName:NSBundle.mainBundle.bundleIdentifier];
         self->resetting=NO; [self rebuild]; [self sync:NO];
