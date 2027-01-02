@@ -188,7 +188,7 @@ static NSString *productTitle() {
     NSButton *pauseButton,*login,*addButton,*linkBox,*exitBox;
     BOOL linked,autoExit,waitForWork;
     NSStepper *step;
-    NSMenuItem *mode,*active,*actual,*toggle;
+    NSMenuItem *mode,*active,*actual,*toggle,*linkMenu;
     NSString *reason;
 }
 @end
@@ -231,6 +231,7 @@ static NSString *productTitle() {
     active=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
     actual=[m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
     [m addItem:NSMenuItem.separatorItem];
+    linkMenu=[m addItemWithTitle:@"启用目标联动" action:@selector(toggleTarget:) keyEquivalent:@""];
     toggle=[m addItemWithTitle:@"" action:@selector(flip:) keyEquivalent:@""];
     [m addItemWithTitle:@"重新检查并重试" action:@selector(retry:) keyEquivalent:@""];
     [m addItemWithTitle:@"设置…" action:@selector(show:) keyEquivalent:@","];
@@ -264,6 +265,7 @@ static NSString *productTitle() {
 - (void)menuWillOpen:(NSMenu *)m { [self sync:NO]; }
 - (void)retry:(id)x { [self sync:YES]; }
 - (void)flip:(id)x { paused=!paused; [self save]; [self sync:YES]; }
+- (void)toggleTarget:(id)sender { [linkBox performClick:nil]; }
 - (void)changeLink:(NSButton *)button {
     if(button==linkBox) linked=button.state==NSControlStateValueOn;
     else autoExit=button.state==NSControlStateValueOn;
@@ -348,7 +350,8 @@ static NSString *productTitle() {
         engine.pending==Engine::stop?@"已请求退出":engine.due?@"等待退出":app?@"运行中":@"未运行");
     mode.title=paused?@"全部自动化已暂停":!linked?@"仅工作应用全屏":autoExit?@"目标联动 · 启动和退出":@"目标联动 · 仅启动";
     item.button.title=paused?@" Ⅱ":linked && (issue || (target && blocked))?@" !":@"";
-    toggle.title=paused?@"恢复全部":@"暂停全部";
+    linkMenu.state=linked;
+    toggle.title=paused?@"恢复全部自动化":@"暂停全部自动化";
     pauseButton.title=toggle.title;
     active.title=[@"工作中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
     actual.title=!linked?@"目标联动已关闭 · 仅检查工作应用全屏":[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
@@ -407,7 +410,7 @@ static NSString *productTitle() {
                 attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:14],NSForegroundColorAttributeName:NSColor.textColor,NSParagraphStyleAttributeName:style}]];
         };
         section(@"选择自动化方式",@"只要全屏时，取消「启用目标联动」，无需选择目标。需要联动时点「选择目标」，例如 TourBox Console。点「添加工作应用」选择主程序，勾选启用。「移除」只从列表删除。");
-        section(@"启动和退出",@"联动开启时，任一工作应用运行即启动目标。取消自动退出可让目标继续运行。开启自动退出时，最后一个工作应用退出后默认等 3 秒复查（可调 1 至 5 秒），也可能关闭手动打开的目标。重新勾选后等工作应用运行再计时。「暂停全部」同时暂停联动与全屏。关闭开关或暂停可取消倒计时，已发出的请求无法撤回。");
+        section(@"启动和退出",@"联动开启时，任一工作应用运行即启动目标。取消自动退出可让目标继续运行。开启自动退出时，最后一个工作应用退出后默认等 3 秒复查（可调 1 至 5 秒），也可能关闭手动打开的目标。重新勾选后等工作应用运行再计时。菜单栏的「启用目标联动」与设置同步。「暂停全部自动化」同时暂停联动与全屏。关闭开关或暂停可取消倒计时，已发出的请求无法撤回。");
         section(@"没有触发怎么办？",@"保持工作应用打开，点「匹配诊断」检查路径、启用状态和运行情况。分享诊断前请遮盖私人路径。手动退出目标后，本轮不会反复启动，可点「手动重试」。");
         section(@"启动后全屏（默认关闭）",@"选「系统全屏」，下次启动时尝试一次。只为指定应用授权，不要授予全局控制。无法核实权限就跳过。");
         section(@"登录与升级",@"「登录时启动」默认关闭。开启后可在系统登录项中批准。升级时退出工具，再用新版替换旧版即可保留配置，不要恢复默认。");
@@ -449,7 +452,7 @@ static NSString *productTitle() {
     seconds=[self label:v x:22 y:151 width:120];
     step=[[NSStepper alloc] initWithFrame:NSMakeRect(144,149,20,28)];
     step.minValue=1; step.maxValue=5; step.target=self; step.action=@selector(changeDelay:); [v addSubview:step];
-    pauseButton=[self button:@"" action:@selector(flip:) view:v x:334 y:146 width:120];
+    pauseButton=[self button:@"" action:@selector(flip:) view:v x:268 y:146 width:186];
     [self button:@"手动重试" action:@selector(retry:) view:v x:460 y:146 width:122];
     login=[NSButton checkboxWithTitle:@"登录时启动" target:self action:@selector(changeLogin:)];
     login.allowsMixedState=YES; login.frame=NSMakeRect(22,108,128,24); [v addSubview:login];
