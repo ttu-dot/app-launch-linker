@@ -15,7 +15,9 @@ struct Engine {
     }
     // Each input is a fresh snapshot. Deadlines use monotonic seconds.
     Action update(double now, bool work, int target, bool pause = false,
-                  bool retry = false, int delay = 3, bool ready = true) {
+                  bool retry = false, int delay = 3, bool ready = true,
+                  bool allowStart = true, bool allowStop = true) {
+        if (!allowStop) due = 0;
         bool unexpected = pid && !target && demand && work && !paused && !quitting;
         if (pending == start && pid && !target) {
             pending = none;
@@ -45,9 +47,9 @@ struct Engine {
         if (unexpected && !retry) issue = disappeared;
         if (pending != none || issue != ok) return none;
         if (work || !pid) due = 0;
-        if (work && !pid) {
+        if (allowStart && work && !pid) {
             pending = start;
-        } else if (!work && pid) {
+        } else if (allowStop && !work && pid) {
             if (!due) due = now + delay;
             if (now < due) return none;
             due = 0;
