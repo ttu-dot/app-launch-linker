@@ -185,7 +185,8 @@ static NSString *productTitle() {
     NSMenuItem *versionItem,*guideItem;
     NSView *rows;
     NSTextField *summary,*detail,*seconds,*destination,*approval;
-    NSButton *pauseButton,*login,*addButton;
+    NSButton *pauseButton,*login,*addButton,*linkBox,*exitBox;
+    BOOL linked,autoExit,waitForWork;
     NSStepper *step;
     NSMenuItem *mode,*active,*actual,*toggle;
     NSString *reason;
@@ -200,12 +201,16 @@ static NSString *productTitle() {
 - (void)save {
     NSMutableDictionary *d=[@{@"works":works,@"delay":@(delay),@"paused":@(paused)} mutableCopy];
     d[@"target"]=target;
+    d[@"linked"]=@(linked); d[@"autoExit"]=@(autoExit); d[@"waitForWork"]=@(waitForWork);
     [NSUserDefaults.standardUserDefaults setObject:d forKey:@"config"];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSDictionary *d=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"config"];
     works=[d[@"works"] mutableCopy] ?: [NSMutableArray new];
     target=d[@"target"]; paused=[d[@"paused"] boolValue]; delay=[d[@"delay"] integerValue] ?: 3;
+    linked=!d[@"linked"] || [d[@"linked"] boolValue];
+    autoExit=!d[@"autoExit"] || [d[@"autoExit"] boolValue];
+    waitForWork=[d[@"waitForWork"] boolValue];
     BOOL migrated=NO;
     for(NSUInteger i=0;i<works.count;i++){
         if(!works[i][@"screenKey"]) continue;
@@ -259,6 +264,12 @@ static NSString *productTitle() {
 - (void)menuWillOpen:(NSMenu *)m { [self sync:NO]; }
 - (void)retry:(id)x { [self sync:YES]; }
 - (void)flip:(id)x { paused=!paused; [self save]; [self sync:YES]; }
+- (void)changeLink:(NSButton *)button {
+    if(button==linkBox) linked=button.state==NSControlStateValueOn;
+    else autoExit=button.state==NSControlStateValueOn;
+    waitForWork=YES;
+    [self save]; [self sync:NO];
+}
 - (void)sync:(BOOL)retry {
     if(!observing) return;
     [timer invalidate]; timer=nil;
@@ -302,7 +313,11 @@ static NSString *productTitle() {
         [launching addObserver:self forKeyPath:@"finishedLaunching" options:0 context:nullptr];
     }
     double now=NSProcessInfo.processInfo.systemUptime;
-    Engine::Action action=engine.update(now,names.count>0,app.processIdentifier,paused || blocked!=nil,retry,(int)delay,app.finishedLaunching);
+    if(waitForWork && linked && autoExit && !paused && !blocked && names.count){
+        waitForWork=NO; [self save];
+    }
+    Engine::Action action=engine.update(now,names.count>0,app.processIdentifier,
+        paused || !linked || blocked!=nil,retry,(int)delay,app.finishedLaunching,linked && autoExit && !waitForWork);
     if(engine.issue==Engine::ok) reason=nil;
     if(action==Engine::start){
         NSUInteger token=++generation;
@@ -331,18 +346,20 @@ static NSString *productTitle() {
         engine.issue==Engine::launchFailed?@"启动超时或失败":engine.issue==Engine::quitFailed?@"退出超时或被拒绝":nil);
     NSString *status=blocked ?: issue ?: (engine.pending==Engine::start?@"正在启动":
         engine.pending==Engine::stop?@"已请求退出":engine.due?@"等待退出":app?@"运行中":@"未运行");
-    mode.title=paused?@"联动已暂停":@"联动已开启";
-    item.button.title=paused?@" Ⅱ":issue || (target && blocked)?@" !":@"";
-    toggle.title=paused?@"恢复联动":@"暂停联动";
+    mode.title=paused?@"全部自动化已暂停":!linked?@"仅工作应用全屏":autoExit?@"目标联动 · 启动和退出":@"目标联动 · 仅启动";
+    item.button.title=paused?@" Ⅱ":linked && (issue || (target && blocked))?@" !":@"";
+    toggle.title=paused?@"恢复全部":@"暂停全部";
     pauseButton.title=toggle.title;
     active.title=[@"工作中 · " stringByAppendingString:names.count?[names componentsJoinedByString:@"、"]:@"无"];
-    actual.title=[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
+    actual.title=!linked?@"目标联动已关闭 · 仅检查工作应用全屏":[NSString stringWithFormat:@"%@ · %@%@",nameOf(target),status,app?@"（进程在运行）":@""];
     summary.stringValue=[NSString stringWithFormat:@"工作应用 (%lu)    %@",(unsigned long)works.count,active.title]; summary.toolTip=active.title;
     detail.stringValue=actual.title; detail.toolTip=actual.title;
 #ifdef TESTING
     NSLog(@"%@ %@ %@",mode.title,active.title,actual.title);
 #endif
-    destination.stringValue=target[@"path"] ?: @"选择一个可正常退出的 .app，再添加工作应用";
+    linkBox.state=linked; exitBox.state=autoExit; exitBox.enabled=linked;
+    seconds.enabled=step.enabled=linked && autoExit;
+    destination.stringValue=target[@"path"] ?: (linked?@"请选择目标，或关闭目标联动以单独使用全屏":@"无需选择目标，可直接添加工作应用");
     destination.toolTip=destination.stringValue;
     seconds.stringValue=[NSString stringWithFormat:@"退出延迟  %ld 秒",(long)delay]; step.integerValue=delay;
     SMAppServiceStatus s=SMAppService.mainAppService.status;
@@ -389,8 +406,8 @@ static NSString *productTitle() {
             [body appendAttributedString:[[NSAttributedString alloc] initWithString:[text stringByAppendingString:@"\n\n"]
                 attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:14],NSForegroundColorAttributeName:NSColor.textColor,NSParagraphStyleAttributeName:style}]];
         };
-        section(@"先选目标，再添加工作应用",@"在设置中点「暂停联动」，再点「选择目标」，选要跟随启动的应用，例如 TourBox Console。点「添加工作应用」选择一个或多个主程序。勾选表示启用，取消勾选可暂时停用。「移除」只从列表删除。");
-        section(@"什么时候启动和退出？",@"点「恢复联动」。只要任一启用的工作应用在运行，目标就会运行。关闭窗口不等于退出。最后一个退出后，工具默认等 3 秒再复查，可调为 1 至 5 秒。若仍无工作应用，手动打开的目标也会收到退出请求。单独使用目标前请先暂停。");
+        section(@"选择自动化方式",@"只要全屏时，取消「启用目标联动」，无需选择目标。需要联动时点「选择目标」，例如 TourBox Console。点「添加工作应用」选择主程序，勾选启用。「移除」只从列表删除。");
+        section(@"启动和退出",@"联动开启时，任一工作应用运行即启动目标。取消自动退出可让目标继续运行。开启自动退出时，最后一个工作应用退出后默认等 3 秒复查（可调 1 至 5 秒），也可能关闭手动打开的目标。重新勾选后等工作应用运行再计时。「暂停全部」同时暂停联动与全屏。关闭开关或暂停可取消倒计时，已发出的请求无法撤回。");
         section(@"没有触发怎么办？",@"保持工作应用打开，点「匹配诊断」检查路径、启用状态和运行情况。分享诊断前请遮盖私人路径。手动退出目标后，本轮不会反复启动，可点「手动重试」。");
         section(@"启动后全屏（默认关闭）",@"选「系统全屏」，下次启动时尝试一次。只为指定应用授权，不要授予全局控制。无法核实权限就跳过。");
         section(@"登录与升级",@"「登录时启动」默认关闭。开启后可在系统登录项中批准。升级时退出工具，再用新版替换旧版即可保留配置，不要恢复默认。");
@@ -438,7 +455,12 @@ static NSString *productTitle() {
     login.allowsMixedState=YES; login.frame=NSMakeRect(22,108,128,24); [v addSubview:login];
     approval=[self label:v x:158 y:107 width:220];
     [self button:@"打开系统登录项…" action:@selector(system:) view:v x:400 y:101 width:182];
-    [self label:v x:22 y:69 width:560].stringValue=@"没有启用的工作应用在运行时，也会请求退出手动打开的目标。";
+    linkBox=[NSButton checkboxWithTitle:@"启用目标联动" target:self action:@selector(changeLink:)];
+    linkBox.frame=NSMakeRect(22,66,148,26); [v addSubview:linkBox];
+    linkBox.toolTip=@"取消后保留配置，仅处理工作应用全屏";
+    exitBox=[NSButton checkboxWithTitle:@"最后一个工作应用退出后，关闭联动目标" target:self action:@selector(changeLink:)];
+    exitBox.frame=NSMakeRect(176,66,398,26); [v addSubview:exitBox];
+    exitBox.toolTip=@"也可能关闭手动启动的目标。取消可停止倒计时，已发出的请求无法撤回。";
     [self button:@"恢复默认…" action:@selector(reset:) view:v x:18 y:18 width:126];
     [self button:@"匹配诊断…" action:@selector(diagnose:) view:v x:153 y:18 width:126];
     guideButton=[self button:@"帮助 / Help" action:@selector(openGuide:) view:v x:290 y:18 width:139];
@@ -659,11 +681,12 @@ static NSString *productTitle() {
     [self applyLoginEnabled:s!=SMAppServiceStatusEnabled && s!=SMAppServiceStatusRequiresApproval completion:nil];
 }
 - (void)reset:(id)x {
-    NSAlert *a=[NSAlert new]; a.messageText=@"清空应用、关闭登录启动、恢复 3 秒延迟并取消暂停？";
+    NSAlert *a=[NSAlert new]; a.messageText=@"清空应用、关闭登录启动、恢复目标联动和自动退出、3 秒延迟并取消暂停？";
     [a addButtonWithTitle:@"取消"]; [a addButtonWithTitle:@"恢复默认"];
     if([a runModal]!=NSAlertSecondButtonReturn) return;
     [self applyLoginEnabled:NO completion:^{
         self->generation++; self->target=nil; [self->works removeAllObjects];
+        self->linked=self->autoExit=YES; self->waitForWork=NO;
         self->engine=Engine{}; self->paused=NO; self->delay=3; [self changed];
     }];
 }
