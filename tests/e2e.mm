@@ -108,7 +108,9 @@ int main(){
         checkUntil(__LINE__,^BOOL{return findApp(@"Other").finishedLaunching;});
         quit(@"图像 Studio"); checkUntil(__LINE__,^BOOL{return !findApp(@"Other");});
         launch(@"WorkA"); checkUntil(__LINE__,^BOOL{return findApp(@"Target").finishedLaunching;});
-        quit(@"Target"); spin(.6); assert(!findApp(@"Target"));
+        quit(@"Target");
+        checkUntil(__LINE__,^BOOL{ return l->states[one[@"path"]]->engine.issue==Engine::disappeared; });
+        assert(!findApp(@"Target"));
         [l retry:nil]; checkUntil(__LINE__,^BOOL{return findApp(@"Target").finishedLaunching;});
         [(NSButton *)[l->rows viewWithTag:10001] performClick:nil];
         spin(1.3); assert(findApp(@"Target"));
