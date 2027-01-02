@@ -224,11 +224,17 @@ static NSString *productTitle() {
     guideItem=[m addItemWithTitle:@"帮助 / Help" action:@selector(openGuide:) keyEquivalent:@"?"];
     [m addItemWithTitle:@"退出 App Launch Linker" action:@selector(exitTool:) keyEquivalent:@"q"];
     for(NSMenuItem *entry in m.itemArray) if(entry.action) entry.target=self;
+#ifdef TESTING
+    NSLog(@"[self buildWindow];");
+#endif
     [self buildWindow];
     observing=YES;
     [space() addObserver:self forKeyPath:@"runningApplications" options:0 context:nullptr];
     for(NSNotificationName event in @[NSWorkspaceDidWakeNotification,NSWorkspaceDidLaunchApplicationNotification,NSWorkspaceDidTerminateApplicationNotification])
         [space().notificationCenter addObserver:self selector:@selector(wake:) name:event object:nil];
+#ifdef TESTING
+    NSLog(@"[self sync:NO];");
+#endif
     [self sync:NO];
     if(!d) [self show:nil];
 }
@@ -279,6 +285,9 @@ static NSString *productTitle() {
     for(NSUInteger i=0;i<works.count;i++){
         NSDictionary *d=works[i];
         BOOL found=NO;
+#ifdef TESTING
+    NSLog(@"NSString *why=workState(d,apps,nil,&found);");
+#endif
         NSString *why=workState(d,apps,nil,&found);
         BOOL enabled=[d[@"on"] boolValue];
         if(found && enabled) [names addObject:nameOf(d)];
@@ -334,6 +343,9 @@ static NSString *productTitle() {
         }
         double now=NSProcessInfo.processInfo.systemUptime;
 
+#ifdef TESTING
+    NSLog(@"BOOL suspend=");
+#endif
         BOOL suspend=paused || !enabled || blocked!=nil;
         if(suspend) r->witnessed=NO;
         else if(demand) r->witnessed=YES;
@@ -498,6 +510,9 @@ static NSString *productTitle() {
     [self button:@"匹配诊断…" action:@selector(diagnose:) view:v x:153 y:18 width:126];
     guideButton=[self button:@"帮助 / Help" action:@selector(openGuide:) view:v x:290 y:18 width:139];
     [self button:@"准备卸载…" action:@selector(uninstall:) view:v x:706 y:18 width:136];
+#ifdef TESTING
+    NSLog(@"[self rebuild];");
+#endif
     [self rebuild];
 }
 
@@ -511,6 +526,9 @@ static NSString *productTitle() {
         for(NSInteger i=0;i<(NSInteger)list.count;i++){
             NSDictionary *d=list[i]; int y=(int)i*rowHeight;
             NSImageView *icon=[[NSImageView alloc] initWithFrame:NSMakeRect(10,y+7,28,28)];
+#ifdef TESTING
+    NSLog(@"icon.image=");
+#endif
             icon.image=[space() iconForFile:d[@"path"]]; [v addSubview:icon];
             NSTextField *name=[self label:v x:45 y:y+10 width:side?177:258];
             name.stringValue=nameOf(d).stringByDeletingPathExtension; name.toolTip=d[@"path"];
