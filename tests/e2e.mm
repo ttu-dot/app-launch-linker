@@ -79,6 +79,12 @@ int main(){
         matchWork(missing,nil,url(@"WorkA"),nil,NO,&ok); assert(!ok);
 
         NSMutableDictionary *one=l->targets[0], *two=l->targets[1];
+        launch(@"WorkA"); spin(.5); assert(!findApp(@"Target"));
+        [l flip:nil]; assert(l->paused);
+        one[@"on"]=@NO;
+        one[@"sources"]=@[a[@"path"]]; [l changed]; [l flip:nil];
+        spin(.5); assert(!findApp(@"Target"));
+        quit(@"WorkA"); one[@"on"]=@YES;
         NSArray *paths=[l->works valueForKey:@"path"];
         one[@"sources"]=@[paths[0],paths[1]]; two[@"sources"]=@[paths[1],paths[2]];
         one[@"delay"]=@1; two[@"delay"]=@2; [l changed];
