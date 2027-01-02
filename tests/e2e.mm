@@ -48,6 +48,16 @@ int main(){
         [l applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
         NSLog(@"Linker ready");
         assert(l->window.visible && !l->paused && l->delay==3);
+        [l->linkBox performClick:nil];
+        assert(!l->linked && !l->target && ![l->actual.title containsString:@"请先选择"]);
+        assert([l insert:url(@"WorkA") asTarget:NO]);
+        NSMutableDictionary *solo=[l->works[0] mutableCopy]; solo[@"full"]=@YES;
+        l->works[0]=solo; [l changed]; spin(.2); launch(@"WorkA");
+        checkUntil(__LINE__,^BOOL{ return l->sessions.count==1; });
+        assert(!findApp(@"Target") && l->engine.pending==Engine::none);
+        [l->pauseButton performClick:nil]; assert(!l->sessions.count);
+        [l->pauseButton performClick:nil]; quit(@"WorkA");
+        [l->works removeAllObjects]; [l changed]; [l->linkBox performClick:nil];
         assert(![l insert:NSBundle.mainBundle.bundleURL asTarget:YES]);
         assert([l insert:url(@"Target") asTarget:YES]);
         assert(![l insert:url(@"Target") asTarget:NO]);
@@ -98,7 +108,20 @@ int main(){
         }
         [(NSButton *)[l->rows viewWithTag:-103] performClick:nil];
         assert(l->works.count==2);
-        spin(.5);
+        [l->linkBox performClick:nil]; launch(@"WorkA"); spin(.6);
+        assert(!findApp(@"Target") && !l->engine.pending);
+        [l->linkBox performClick:nil];
+        checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching; });
+        quit(@"WorkA"); [l sync:NO]; assert(l->engine.due);
+        [l->exitBox performClick:nil]; assert(!l->timer && !l->engine.due);
+        spin(3.3); assert(findApp(@"Target")); quit(@"Target");
+        launch(@"WorkA"); launch(@"WorkB 2027");
+        checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching; });
+        quit(@"WorkA"); quit(@"WorkB 2027"); spin(3.3);
+        assert(findApp(@"Target") && !l->engine.due);
+        [l->exitBox performClick:nil]; assert(!l->engine.due);
+        quit(@"Target"); spin(.5);
+        NSLog(@"Fullscreen only, launch only, cancellation and idle re-enable passed");
         pid_t front=space().frontmostApplication.processIdentifier;
         launch(@"WorkA"); launch(@"WorkB 2027");
         checkUntil(__LINE__,^BOOL{ return findApp(@"Target").finishedLaunching && [l->summary.stringValue containsString:@"WorkB 2027"] && [l->summary.stringValue containsString:@"WorkA"]; });
